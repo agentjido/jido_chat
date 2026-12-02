@@ -61,7 +61,7 @@ defmodule Jido.Chat.MixProject do
   defp deps do
     [
       # SDK: execution, Signals, Markdown, JSON, schemas, and errors.
-      {:mdex, "~> 0.14.2"},
+      {:mdex, "~> 0.15.0"},
       {:jason, "~> 1.4"},
       {:splode, "~> 0.3.0"},
 
