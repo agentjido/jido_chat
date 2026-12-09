@@ -1,7 +1,7 @@
 defmodule Jido.Chat.AudioRoleTest do
   use ExUnit.Case, async: true
 
-  alias Jido.Chat.{Attachment, Incoming, Media, PostPayload}
+  alias Jido.Chat.{Attachment, FileUpload, Incoming, Media, PostPayload}
   alias Jido.Chat.Content.Audio
 
   test "incoming audio with the same MIME type preserves each explicit role in outbound attachments" do
@@ -38,6 +38,30 @@ defmodule Jido.Chat.AudioRoleTest do
     assert %Media{kind: :audio, audio_role: :audio_file} = Media.normalize(file)
     assert %Attachment{kind: :audio, audio_role: :voice_note} = Attachment.normalize(voice)
     assert %Attachment{kind: :audio, audio_role: :audio_file} = Attachment.normalize(file)
+  end
+
+  test "post payload files preserve the role through upload normalization and JSON" do
+    voice = Audio.from_base64("YXVkaW8=", "audio/ogg", audio_role: :voice_note)
+    payload = PostPayload.new(%{kind: :text, text: "Voice", files: [voice]})
+
+    assert [%FileUpload{kind: :audio, audio_role: :voice_note}] = PostPayload.upload_candidates(payload)
+
+    restored = payload |> PostPayload.to_map() |> Jason.encode!() |> Jason.decode!() |> PostPayload.from_map()
+
+    assert [%Attachment{kind: :audio, audio_role: :voice_note}] = PostPayload.outbound_attachments(restored)
+  end
+
+  test "file uploads normalize string, unknown, and legacy roles" do
+    assert %FileUpload{audio_role: :audio_file} =
+             FileUpload.from_map(%{"kind" => "audio", "audio_role" => "audio_file"})
+
+    assert %FileUpload{audio_role: nil} = FileUpload.new(%{kind: :audio, audio_role: "recorded_audio"})
+
+    assert %FileUpload{audio_role: nil} =
+             FileUpload.normalize(%Attachment{kind: :image, audio_role: :voice_note})
+
+    legacy = Map.delete(%FileUpload{kind: :audio}, :audio_role)
+    assert %FileUpload{kind: :audio, audio_role: nil} = FileUpload.normalize(legacy)
   end
 
   test "string-keyed attachment maps accept string roles" do
