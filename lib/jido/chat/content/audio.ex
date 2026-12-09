@@ -9,6 +9,7 @@ defmodule Jido.Chat.Content.Audio do
   - `url` - URL to the audio file (optional if data is provided)
   - `data` - Base64-encoded audio data (optional if url is provided)
   - `media_type` - MIME type (e.g., "audio/mp3", "audio/ogg")
+  - `audio_role` - Explicit source role (`:voice_note`, `:audio_file`, or `nil`)
   - `duration` - Duration in seconds (optional)
   - `transcript` - Text transcript of the audio (optional)
 
@@ -18,6 +19,8 @@ defmodule Jido.Chat.Content.Audio do
       Audio.new("https://example.com/voice.ogg", media_type: "audio/ogg", duration: 15)
   """
 
+  alias Jido.Chat.AudioRole
+
   @schema Zoi.struct(
             __MODULE__,
             %{
@@ -25,6 +28,7 @@ defmodule Jido.Chat.Content.Audio do
               url: Zoi.string() |> Zoi.nullish(),
               data: Zoi.string() |> Zoi.nullish(),
               media_type: Zoi.string() |> Zoi.nullish(),
+              audio_role: AudioRole.schema(),
               duration: Zoi.integer() |> Zoi.nullish(),
               transcript: Zoi.string() |> Zoi.nullish()
             },
@@ -45,13 +49,16 @@ defmodule Jido.Chat.Content.Audio do
   ## Options
 
   - `:media_type` - MIME type of the audio
+  - `:audio_role` - Explicit role supplied by the source (defaults to `nil`)
   - `:duration` - Duration in seconds
   - `:transcript` - Text transcript
   """
+  @spec new(String.t(), keyword()) :: t()
   def new(url, opts \\ []) when is_binary(url) do
     %__MODULE__{
       url: url,
       media_type: Keyword.get(opts, :media_type),
+      audio_role: AudioRole.normalize(Keyword.get(opts, :audio_role)),
       duration: Keyword.get(opts, :duration),
       transcript: Keyword.get(opts, :transcript)
     }
@@ -59,11 +66,15 @@ defmodule Jido.Chat.Content.Audio do
 
   @doc """
   Creates a new audio content block from base64-encoded data.
+
+  Accepts the same options as `new/2`, with the MIME type supplied separately.
   """
+  @spec from_base64(String.t(), String.t(), keyword()) :: t()
   def from_base64(data, media_type, opts \\ []) when is_binary(data) and is_binary(media_type) do
     %__MODULE__{
       data: data,
       media_type: media_type,
+      audio_role: AudioRole.normalize(Keyword.get(opts, :audio_role)),
       duration: Keyword.get(opts, :duration),
       transcript: Keyword.get(opts, :transcript)
     }

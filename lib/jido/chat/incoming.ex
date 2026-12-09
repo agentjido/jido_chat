@@ -174,7 +174,6 @@ defmodule Jido.Chat.Incoming do
   defp normalize_mention(map) when is_map(map), do: Mention.new(map)
   defp normalize_mention(other), do: other
 
-  defp normalize_media(%Media{} = media), do: media
   defp normalize_media(map) when is_map(map), do: Media.normalize(map)
   defp normalize_media(other), do: other
 

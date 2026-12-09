@@ -38,14 +38,8 @@ defmodule Jido.Chat.EphemeralMessage do
   defp normalize_attachments(attrs) do
     attachments = attrs[:attachments] || attrs["attachments"] || []
 
-    normalized =
-      Enum.map(attachments, fn
-        %Attachment{} = attachment -> attachment
-        attachment -> Attachment.normalize(attachment)
-      end)
-
     attrs
     |> Map.delete("attachments")
-    |> Map.put(:attachments, normalized)
+    |> Map.put(:attachments, Attachment.normalize_many(attachments))
   end
 end

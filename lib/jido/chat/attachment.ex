@@ -1,15 +1,19 @@
 defmodule Jido.Chat.Attachment do
   @moduledoc """
   Normalized outbound attachment used by post payloads and sent-message handles.
+
+  For `kind: :audio`, `audio_role` preserves the source's explicit classification.
+  Other kinds and audio without a known role have `audio_role: nil`.
   """
 
   alias Jido.Chat.Content.{Audio, File, Image, Video}
-  alias Jido.Chat.{FileUpload, Media, MediaType}
+  alias Jido.Chat.{AudioRole, FileUpload, Media, MediaType}
 
   @schema Zoi.struct(
             __MODULE__,
             %{
               kind: Zoi.enum([:image, :audio, :video, :file]) |> Zoi.default(:file),
+              audio_role: AudioRole.schema(),
               url: Zoi.string() |> Zoi.nullish(),
               path: Zoi.string() |> Zoi.nullish(),
               data: Zoi.string() |> Zoi.nullish(),
@@ -44,15 +48,16 @@ defmodule Jido.Chat.Attachment do
   def schema, do: @schema
 
   @doc "Creates an attachment struct from normalized map input."
-  def new(%__MODULE__{} = attachment), do: attachment
+  def new(%__MODULE__{} = attachment) do
+    role = AudioRole.normalize_for_kind(attachment.kind, Map.get(attachment, :audio_role))
+    Map.put(attachment, :audio_role, role)
+  end
 
   def new(attrs) when is_map(attrs),
     do: attrs |> normalize_map() |> then(&Jido.Chat.Schema.parse!(__MODULE__, @schema, &1))
 
   @doc "Normalizes supported outbound attachment inputs into a canonical attachment struct."
   @spec normalize(input()) :: t()
-  def normalize(%__MODULE__{} = attachment), do: attachment
-
   def normalize(%FileUpload{} = file_upload) do
     new(Map.from_struct(file_upload))
   end
@@ -64,6 +69,7 @@ defmodule Jido.Chat.Attachment do
 
     new(%{
       kind: media.kind,
+      audio_role: Map.get(media, :audio_role),
       url: media.url,
       path: path,
       data: data,
@@ -92,6 +98,7 @@ defmodule Jido.Chat.Attachment do
   def normalize(%Audio{} = audio) do
     new(%{
       kind: :audio,
+      audio_role: Map.get(audio, :audio_role),
       url: audio.url,
       data: audio.data,
       media_type: MediaType.normalize(audio.media_type),
@@ -157,10 +164,13 @@ defmodule Jido.Chat.Attachment do
     url = attrs[:url] || attrs["url"]
     path = attrs[:path] || attrs["path"]
 
+    kind =
+      normalize_kind(attrs[:kind] || attrs["kind"] || attrs[:type] || attrs["type"]) ||
+        MediaType.kind(media_type, reference_hint([filename, url, path]))
+
     %{
-      kind:
-        normalize_kind(attrs[:kind] || attrs["kind"] || attrs[:type] || attrs["type"]) ||
-          MediaType.kind(media_type, reference_hint([filename, url, path])),
+      kind: kind,
+      audio_role: AudioRole.normalize_for_kind(kind, attrs[:audio_role] || attrs["audio_role"]),
       url: url,
       path: path,
       data: attrs[:data] || attrs["data"],

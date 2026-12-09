@@ -77,6 +77,25 @@ See the [Adapter Test Kit](guides/adapter_test_kit.md) guide for the reusable
 conformance case, deterministic factories and mocks, and provider-extension
 tests.
 
+### Audio roles
+
+When the provider explicitly identifies a voice note or an uploaded audio file,
+set `audio_role` to `:voice_note` or `:audio_file` on the entry in
+`Jido.Chat.Incoming.media`. Both use `kind: :audio`, even when they share the same
+MIME type:
+
+```elixir
+Jido.Chat.Media.new(%{kind: :audio, media_type: "audio/ogg", audio_role: :voice_note})
+```
+
+Omit the role when the provider gives no explicit signal. The role defaults to
+`nil` regardless of MIME type, filename, or duration. Adapters creating
+`Jido.Chat.Content.Audio` can also pass `audio_role:` to either constructor.
+
+An agent can match `%Jido.Chat.Media{kind: :audio, audio_role: :voice_note}` for
+voice notes and `%Jido.Chat.Media{kind: :audio}` for generic audio handling. The
+consuming application decides whether to transcribe or route the audio.
+
 ### Message lifecycle events
 
 Adapter `parse_event/2` implementations must map provider edit and delete
