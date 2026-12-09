@@ -1,14 +1,18 @@
 defmodule Jido.Chat.FileUpload do
   @moduledoc """
   Canonical outbound file upload request used by posting and upload helpers.
+
+  For `kind: :audio`, `audio_role` preserves the source's explicit classification.
+  Other kinds and audio without a known role have `audio_role: nil`.
   """
 
-  alias Jido.Chat.{Attachment, Wire}
+  alias Jido.Chat.{Attachment, AudioRole, Wire}
 
   @schema Zoi.struct(
             __MODULE__,
             %{
               kind: Zoi.enum([:image, :audio, :video, :file]) |> Zoi.default(:file),
+              audio_role: AudioRole.schema(),
               url: Zoi.string() |> Zoi.nullish(),
               path: Zoi.string() |> Zoi.nullish(),
               data: Zoi.string() |> Zoi.nullish(),
@@ -33,14 +37,17 @@ defmodule Jido.Chat.FileUpload do
   def schema, do: @schema
 
   @doc "Creates a file upload request from normalized map input."
-  def new(%__MODULE__{} = file_upload), do: file_upload
+  def new(%__MODULE__{} = file_upload) do
+    role = AudioRole.normalize_for_kind(file_upload.kind, Map.get(file_upload, :audio_role))
+    Map.put(file_upload, :audio_role, role)
+  end
 
   def new(attrs) when is_map(attrs),
     do: attrs |> normalize_map() |> then(&Jido.Chat.Schema.parse!(__MODULE__, @schema, &1))
 
   @doc "Normalizes supported upload inputs into a canonical file upload struct."
   @spec normalize(input()) :: t()
-  def normalize(%__MODULE__{} = file_upload), do: file_upload
+  def normalize(%__MODULE__{} = file_upload), do: new(file_upload)
 
   def normalize(%Attachment{} = attachment), do: from_attachment(attachment)
   def normalize(input), do: input |> Attachment.normalize() |> from_attachment()
@@ -76,5 +83,19 @@ defmodule Jido.Chat.FileUpload do
       {"type", value} -> {:kind, value}
       pair -> pair
     end)
+    |> normalize_audio_role()
+  end
+
+  defp normalize_audio_role(attrs) do
+    kind = attrs[:kind] || attrs["kind"]
+
+    role =
+      if kind in [:audio, "audio"] do
+        AudioRole.normalize(attrs[:audio_role] || attrs["audio_role"])
+      end
+
+    attrs
+    |> Map.delete("audio_role")
+    |> Map.put(:audio_role, role)
   end
 end

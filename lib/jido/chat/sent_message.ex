@@ -232,15 +232,9 @@ defmodule Jido.Chat.SentMessage do
     metadata = if match?(%Response{}, response), do: response.metadata, else: %{}
     attachments = response_attachments(metadata, fallback)
 
-    normalized =
-      Enum.map(attachments, fn
-        %Attachment{} = attachment -> attachment
-        attachment -> Attachment.normalize(attachment)
-      end)
-
     attrs
     |> Map.delete("attachments")
-    |> Map.put(:attachments, normalized)
+    |> Map.put(:attachments, Attachment.normalize_many(attachments))
   end
 
   defp attach_defaults(%{response: %Response{} = response} = attrs) do

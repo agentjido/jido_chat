@@ -6,15 +6,19 @@ defmodule Jido.Chat.Media do
   Filename and URL hints can recover `kind`, but they do not add an exact
   `media_type`. Adapters can call `Jido.Chat.MediaType.resolve/2` when they have
   stronger provider, response-header, or downloaded-byte evidence.
+
+  For `kind: :audio`, `audio_role` records an explicit source classification.
+  Other kinds and audio without a known role have `audio_role: nil`.
   """
 
   alias Jido.Chat.Content.{Audio, File, Image, Video}
-  alias Jido.Chat.MediaType
+  alias Jido.Chat.{AudioRole, MediaType}
 
   @schema Zoi.struct(
             __MODULE__,
             %{
               kind: Zoi.enum([:image, :audio, :video, :file]) |> Zoi.default(:file),
+              audio_role: AudioRole.schema(),
               url: Zoi.string() |> Zoi.nullish(),
               media_type: Zoi.string() |> Zoi.nullish(),
               filename: Zoi.string() |> Zoi.nullish(),
@@ -37,15 +41,16 @@ defmodule Jido.Chat.Media do
   def schema, do: @schema
 
   @doc "Creates a media struct from map input."
-  def new(%__MODULE__{} = media), do: media
+  def new(%__MODULE__{} = media) do
+    role = AudioRole.normalize_for_kind(media.kind, Map.get(media, :audio_role))
+    Map.put(media, :audio_role, role)
+  end
 
   def new(attrs) when is_map(attrs),
     do: attrs |> normalize_map() |> then(&Jido.Chat.Schema.parse!(__MODULE__, @schema, &1))
 
   @doc "Normalizes supported attachment inputs into a canonical media struct."
   @spec normalize(input()) :: t()
-  def normalize(%__MODULE__{} = media), do: media
-
   def normalize(%Image{} = image) do
     new(%{
       kind: :image,
@@ -60,6 +65,7 @@ defmodule Jido.Chat.Media do
   def normalize(%Audio{} = audio) do
     new(%{
       kind: :audio,
+      audio_role: Map.get(audio, :audio_role),
       url: audio.url,
       media_type: MediaType.normalize(audio.media_type),
       duration: audio.duration,
@@ -128,10 +134,13 @@ defmodule Jido.Chat.Media do
     filename = attrs[:filename] || attrs["filename"] || attrs[:name] || attrs["name"]
     url = attrs[:url] || attrs["url"]
 
+    kind =
+      normalize_kind(attrs[:kind] || attrs["kind"] || attrs[:type] || attrs["type"]) ||
+        MediaType.kind(media_type, reference_hint([filename, url]))
+
     %{
-      kind:
-        normalize_kind(attrs[:kind] || attrs["kind"] || attrs[:type] || attrs["type"]) ||
-          MediaType.kind(media_type, reference_hint([filename, url])),
+      kind: kind,
+      audio_role: AudioRole.normalize_for_kind(kind, attrs[:audio_role] || attrs["audio_role"]),
       url: url,
       media_type: media_type,
       filename: filename,
