@@ -22,6 +22,60 @@ defmodule Jido.Chat.Runtime do
       {Storage, []}
     ]
 
+  # A host that uses Runtime can call its public boundary. Keep the storage and
+  # provisioning modules private to this package.
+
+  @doc false
+  @spec provision_connection(module(), String.t(), map()) :: {:ok, map()} | {:error, term()}
+  defdelegate provision_connection(runtime, definition_key, attrs),
+    to: Jido.Chat.Runtime.Connection.Provisioning,
+    as: :provision
+
+  @doc false
+  @spec get_connection_declaration(module(), String.t()) :: {:ok, map() | nil} | {:error, term()}
+  defdelegate get_connection_declaration(runtime, account_id), to: Jido.Chat.Runtime.Connection.Durable, as: :get
+
+  @doc false
+  @spec list_connection_declarations(module()) :: {:ok, [map()]} | {:error, term()}
+  defdelegate list_connection_declarations(runtime), to: Jido.Chat.Runtime.Connection.Durable, as: :list
+
+  @doc false
+  @spec update_connection_declaration(module(), String.t(), non_neg_integer(), map()) :: {:ok, map()} | {:error, term()}
+  defdelegate update_connection_declaration(runtime, account_id, expected_revision, attrs),
+    to: Jido.Chat.Runtime.Connection.Provisioning,
+    as: :update
+
+  @doc false
+  @spec deprovision_connection(module(), String.t()) :: :ok | {:error, term()}
+  defdelegate deprovision_connection(runtime, account_id),
+    to: Jido.Chat.Runtime.Connection.Provisioning,
+    as: :deprovision
+
+  @doc false
+  @spec create_bridge_binding(module(), map()) :: {:ok, map()} | {:error, term()}
+  defdelegate create_bridge_binding(runtime, attrs), to: Jido.Chat.Runtime.Bridge.Bindings, as: :create
+
+  @doc false
+  @spec get_bridge_binding(module(), String.t(), String.t()) :: {:ok, map() | nil} | {:error, term()}
+  defdelegate get_bridge_binding(runtime, account_id, external_room_id), to: Jido.Chat.Runtime.Bridge.Bindings, as: :get
+
+  @doc false
+  @spec list_bridge_bindings(module(), String.t(), keyword()) :: {:ok, [map()]} | {:error, term()}
+  defdelegate list_bridge_bindings(runtime, account_id, opts), to: Jido.Chat.Runtime.Bridge.Bindings, as: :list
+
+  @doc false
+  @spec update_bridge_binding(module(), String.t(), String.t(), non_neg_integer(), map()) ::
+          {:ok, map()} | {:error, term()}
+  defdelegate update_bridge_binding(runtime, account_id, external_room_id, expected_revision, attrs),
+    to: Jido.Chat.Runtime.Bridge.Bindings,
+    as: :update
+
+  @doc false
+  @spec deprovision_bridge_binding(module(), String.t(), String.t()) :: {:ok, map()} | {:error, term()}
+  defdelegate deprovision_bridge_binding(runtime, account_id, external_room_id),
+    to: Jido.Chat.Runtime.Bridge.Bindings,
+    as: :disable
+
   @doc "Defines one process-free Runtime facade over a host-owned Jido instance."
   defmacro __using__(opts) do
     quote bind_quoted: [opts: opts] do
@@ -327,20 +381,20 @@ defmodule Jido.Chat.Runtime do
 
       @doc "Creates one durable provider account declaration and requests activation."
       def provision_connection(definition_key, attrs),
-        do: Jido.Chat.Runtime.Connection.Provisioning.provision(__MODULE__, definition_key, attrs)
+        do: Jido.Chat.Runtime.provision_connection(__MODULE__, definition_key, attrs)
 
       @doc "Returns one durable provider account declaration."
       def get_connection_declaration(account_id),
-        do: Jido.Chat.Runtime.Connection.Durable.get(__MODULE__, account_id)
+        do: Jido.Chat.Runtime.get_connection_declaration(__MODULE__, account_id)
 
       @doc "Lists durable provider account declarations."
       def list_connection_declarations,
-        do: Jido.Chat.Runtime.Connection.Durable.list(__MODULE__)
+        do: Jido.Chat.Runtime.list_connection_declarations(__MODULE__)
 
       @doc "Updates the credential references, settings, or metadata of one durable provider account."
       def update_connection_declaration(account_id, expected_revision, attrs),
         do:
-          Jido.Chat.Runtime.Connection.Provisioning.update(
+          Jido.Chat.Runtime.update_connection_declaration(
             __MODULE__,
             account_id,
             expected_revision,
@@ -349,24 +403,24 @@ defmodule Jido.Chat.Runtime do
 
       @doc "Persists a stopped provider account state and stops its matching Agent."
       def deprovision_connection(account_id),
-        do: Jido.Chat.Runtime.Connection.Provisioning.deprovision(__MODULE__, account_id)
+        do: Jido.Chat.Runtime.deprovision_connection(__MODULE__, account_id)
 
       @doc "Creates one durable bridge binding."
       def create_bridge_binding(attrs),
-        do: Jido.Chat.Runtime.Bridge.Bindings.create(__MODULE__, attrs)
+        do: Jido.Chat.Runtime.create_bridge_binding(__MODULE__, attrs)
 
       @doc "Returns one durable bridge binding by account and external Room."
       def get_bridge_binding(account_id, external_room_id),
-        do: Jido.Chat.Runtime.Bridge.Bindings.get(__MODULE__, account_id, external_room_id)
+        do: Jido.Chat.Runtime.get_bridge_binding(__MODULE__, account_id, external_room_id)
 
       @doc "Lists durable bridge bindings for one provider account."
       def list_bridge_bindings(account_id, opts \\ []),
-        do: Jido.Chat.Runtime.Bridge.Bindings.list(__MODULE__, account_id, opts)
+        do: Jido.Chat.Runtime.list_bridge_bindings(__MODULE__, account_id, opts)
 
       @doc "Updates one durable bridge binding at the expected revision."
       def update_bridge_binding(account_id, external_room_id, expected_revision, attrs),
         do:
-          Jido.Chat.Runtime.Bridge.Bindings.update(
+          Jido.Chat.Runtime.update_bridge_binding(
             __MODULE__,
             account_id,
             external_room_id,
@@ -376,7 +430,7 @@ defmodule Jido.Chat.Runtime do
 
       @doc "Disables one durable bridge binding and returns account reconciliation evidence."
       def deprovision_bridge_binding(account_id, external_room_id),
-        do: Jido.Chat.Runtime.Bridge.Bindings.disable(__MODULE__, account_id, external_room_id)
+        do: Jido.Chat.Runtime.deprovision_bridge_binding(__MODULE__, account_id, external_room_id)
 
       @doc "Returns the stable Agent Address for one provider account."
       def connection_ref(account_id),

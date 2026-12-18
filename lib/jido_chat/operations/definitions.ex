@@ -1,6 +1,5 @@
 defmodule Jido.Chat.Operations.Definitions do
   @moduledoc false
-  alias Jido.Chat.Operations.{Builtins, Execution}
   alias Jido.Chat.Operations.Definition, as: Operation
 
   @operations Map.new([
@@ -73,45 +72,36 @@ defmodule Jido.Chat.Operations.Definitions do
                  {Jido.Chat.Signal.OpenDm, :open_dm, ["user_id"], :conversation,
                   Jido.Chat.Signal.Schemas.result(:conversation)}}
               ])
-  @definitions @operations
-               |> Map.values()
-               |> Enum.sort()
-               |> Enum.map(fn {request, capability, _, _, result_schema} ->
-                 action = Module.concat(Jido.Chat, request |> Module.split() |> List.last())
 
-                 opts =
-                   case capability do
-                     :create_thread ->
-                       [
-                         description: "Create a named chat thread",
-                         doc: "Creates a named chat thread. Agent routes defer provider execution until after commit."
-                       ]
+  # Core actions consume this catalog at compile time. Discovery only needs the data.
+  @requests @operations
+            |> Map.values()
+            |> Enum.sort()
+            |> Enum.map(fn {request, capability, _, _, result_schema} ->
+              # The action for Jido.Chat.Signal.SendMessage is Jido.Chat.SendMessage.
+              [root, domain, "Signal", name] = Module.split(request)
+              action = Module.concat([root, domain, name])
 
-                     :stream_text ->
-                       [
-                         doc: "Streams text from an Enumerable supplied in `context.options[:stream]`.",
-                         invoke: {Execution, :invoke_stream, []}
-                       ]
-
-                     _ ->
-                       []
-                   end
-
-                 Builtins.define(
-                   action,
-                   request,
-                   result_schema,
-                   "chat_#{capability}",
-                   [capability: capability] ++ opts,
-                   __ENV__
-                 )
-               end)
+              {request, capability, action, Module.concat(action, Completed), Module.concat(action, Failed),
+               result_schema}
+            end)
 
   @doc false
-  def definitions, do: @definitions
+  def definitions do
+    for {request, capability, action, completed, failed, result_schema} <- @requests do
+      %Operation{
+        request: request,
+        capability: capability,
+        action: action,
+        completed: completed,
+        failed: failed,
+        result_schema: result_schema
+      }
+    end
+  end
 
   def for_client(%Jido.Chat.Client{adapter: adapter}) do
-    (@definitions ++ for_adapter(adapter))
+    (definitions() ++ for_adapter(adapter))
     |> Enum.sort_by(&Operation.pair/1)
   end
 

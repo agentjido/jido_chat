@@ -85,7 +85,7 @@ defmodule Jido.Chat.Telegram.Streaming do
         {:error, {:not_attempted, :empty_stream}}
 
       state.mode == :draft ->
-        stream_error(action(state, Jido.Chat.SendMessage, message_data(state, state.text)))
+        stream_error(dispatch(state, Jido.Chat.Signal.SendMessage, message_data(state, state.text)))
 
       state.last_text == state.text ->
         {:ok, state.message}
@@ -109,13 +109,13 @@ defmodule Jido.Chat.Telegram.Streaming do
       |> Map.take(["room_id", "thread_id", "format"])
       |> Map.merge(%{"text" => text, "draft_id" => state.draft_id})
 
-    with {:ok, _} <- action(state, Jido.Chat.Telegram.SendDraft, data) do
+    with {:ok, _} <- dispatch(state, Jido.Chat.Telegram.Signal.SendDraft, data) do
       {:ok, written(state, text, nil)}
     end
   end
 
   defp write(%{message: nil} = state, text) do
-    with {:ok, message} <- action(state, Jido.Chat.SendMessage, message_data(state, text)) do
+    with {:ok, message} <- dispatch(state, Jido.Chat.Signal.SendMessage, message_data(state, text)) do
       {:ok, written(state, text, message)}
     end
   end
@@ -126,7 +126,7 @@ defmodule Jido.Chat.Telegram.Streaming do
       |> Map.take(["room_id", "format", "keyboard"])
       |> Map.merge(%{"text" => text, "message_id" => state.message["id"]})
 
-    with {:ok, message} <- action(state, Jido.Chat.EditMessage, data) do
+    with {:ok, message} <- dispatch(state, Jido.Chat.Signal.EditMessage, data) do
       {:ok, written(state, text, message)}
     end
   end
@@ -140,11 +140,11 @@ defmodule Jido.Chat.Telegram.Streaming do
     |> Map.put("text", text)
   end
 
-  defp action(state, action, data) do
+  defp dispatch(state, definition, data) do
     data = Map.merge(data, %{"client_id" => state.client.id, "request_id" => Jido.Id.uuid7()})
 
     with {:ok, signal} <-
-           Jido.Chat.Signal.Policy.reply(action.signal_definition(), data, state.request, source: state.client.source),
+           Jido.Chat.Signal.Policy.reply(definition, data, state.request, source: state.client.source),
          {:ok, completed} <- Jido.Chat.execute(state.client, signal, options: state.opts) do
       {:ok, completed.data["result"]}
     end

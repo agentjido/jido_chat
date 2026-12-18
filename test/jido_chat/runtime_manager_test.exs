@@ -21,9 +21,13 @@ defmodule Jido.Chat.RuntimeManagerTest do
     def invoke(_client, _request, _opts), do: {:error, :unused}
   end
 
-  defmodule Runtime do
-    use Jido.Chat.Runtime, jido: Jido.Chat.RuntimeManagerTest.Jido
-  end
+  {:module, _, host_bytecode, _} =
+    defmodule Runtime do
+      use Jido.Chat.Runtime, jido: Jido.Chat.RuntimeManagerTest.Jido
+    end
+
+  {:ok, {_, [imports: imports]}} = :beam_lib.chunks(host_bytecode, [:imports])
+  @host_dependencies imports |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
 
   defmodule Team do
     use Jido.Chat.Runtime.Room, name: "managed_team"
@@ -177,6 +181,13 @@ defmodule Jido.Chat.RuntimeManagerTest do
     Process.register(self(), __MODULE__.Observer)
 
     :ok
+  end
+
+  test "generated host code keeps durable operations inside the Runtime boundary" do
+    assert Jido.Chat.Runtime.Supervisor in @host_dependencies
+    refute Jido.Chat.Runtime.Connection.Provisioning in @host_dependencies
+    refute Jido.Chat.Runtime.Connection.Durable in @host_dependencies
+    refute Jido.Chat.Runtime.Bridge.Bindings in @host_dependencies
   end
 
   test "starts declared Rooms and provider accounts below the host Jido instance" do

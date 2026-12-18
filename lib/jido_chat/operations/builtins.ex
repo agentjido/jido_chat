@@ -7,22 +7,26 @@ defmodule Jido.Chat.Operations.Builtins do
   # forwarding functions preserve the existing Action API.
   @doc false
   def define(action, request, result_schema, name, opts, env) do
+    operation = %Operation{
+      action: action,
+      request: request,
+      completed: Module.concat(action, Completed),
+      failed: Module.concat(action, Failed),
+      result_schema: result_schema,
+      capability: opts[:capability]
+    }
+
+    define(operation, name, opts, env)
+  end
+
+  @doc false
+  def define(%Operation{} = operation, name, opts, env) do
+    %{action: action, request: request, completed: completed, failed: failed, result_schema: result_schema} = operation
     Code.ensure_compiled!(request)
-    completed = Module.concat(action, Completed)
-    failed = Module.concat(action, Failed)
     type = Macro.compile_apply(request, :type, [], env)
     dataschema = Macro.compile_apply(request, :dataschema, [], env)
     Operation.define_signal(completed, Operation.completion_options(type, dataschema, result_schema), env)
     Operation.define_signal(failed, Operation.failure_options(type, dataschema), env)
-
-    operation = %Operation{
-      action: action,
-      request: request,
-      completed: completed,
-      failed: failed,
-      result_schema: result_schema,
-      capability: opts[:capability]
-    }
 
     description = Keyword.get(opts, :description, "Executes one typed chat request through an immutable client")
     invoke = Keyword.get(opts, :invoke, {Operation, :invoke_adapter, []})
