@@ -166,6 +166,18 @@ defmodule Jido.Chat.StaticSDKTest do
     refute_receive {:invoked, _, _}
   end
 
+  test "every core action matches the discovery catalog" do
+    definitions = Jido.Chat.Operations.Definitions.definitions()
+    assert Enum.map(definitions, & &1.request) == Enum.sort(Enum.map(definitions, & &1.request))
+
+    for operation <- definitions do
+      action = operation.action
+      assert action.signal_definitions() == [operation.request, operation.completed, operation.failed]
+      assert action.result_schema() == operation.result_schema
+      assert action.name() == "chat_#{operation.capability}"
+    end
+  end
+
   test "the complete operation API uses native Actions and exact Signal definitions" do
     assert length(Jido.Chat.actions()) == 23
     assert length(Jido.Chat.signal_definitions()) == 86

@@ -27,8 +27,6 @@ defmodule Jido.Chat.MixProject do
         export: "excoveralls"
       ],
       dialyzer: [
-        plt_local_path: "priv/plts/project.plt",
-        plt_core_path: "priv/plts/core.plt",
         plt_add_apps: [:mix, :ex_unit, :jido]
       ]
     ]
@@ -58,6 +56,11 @@ defmodule Jido.Chat.MixProject do
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
 
+  # Plumbline requires Elixir 1.20. Keep the dependency in the lock on older versions.
+  defp plumbline_envs do
+    if Version.match?(System.version(), "~> 1.20"), do: [:dev, :test], else: []
+  end
+
   defp deps do
     [
       # SDK: execution, Signals, Markdown, JSON, schemas, and errors.
@@ -83,6 +86,7 @@ defmodule Jido.Chat.MixProject do
 
       # Formatting, static checks, and documentation.
       {:sourceror, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:plumbline, "~> 0.7.0", only: plumbline_envs(), runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:doctor, "~> 0.21", only: [:dev, :test], runtime: false},
