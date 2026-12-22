@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Amp orb setup for jido_chat: pinned Erlang/OTP and Elixir, Hex, rebar3, and
+# locked dependencies. Idempotent and fast on a warm snapshot. The eight
+# adjacent adapter repositories are references only; this script never touches them.
+set -euo pipefail
+
+OTP_VERSION=29.0.3
+ELIXIR_VERSION=1.20.2
+OTP_SHA256=f38fb22fb9e3b53f49bebe28257d20618ce1df4d541293bceb9e04852b867b73
+ELIXIR_SHA256=a9e88cd41fbbba7da6f6dc237a49dd2ed4e70457121035cc7fc56ad05582f394
+
+otp=/opt/erlang/OTP-$OTP_VERSION
+ex=/opt/elixir/$ELIXIR_VERSION
+cache=$HOME/.cache/jidochat-$ELIXIR_VERSION-$OTP_VERSION
+
+now() { date +%s%3N; }
+start=$(now)
+current_step=init
+tmp=$(mktemp -d)
+
+finish() {
+  local rc=$?
+  rm -rf "$tmp"
+  if ((rc == 0)); then
+    echo "JidoChat setup ok setup_ms=$(($(now) - start))"
+  else
+    echo "JidoChat setup FAILED step=$current_step rc=$rc setup_ms=$(($(now) - start))" >&2
+  fi
+  exit "$rc"
+}
+trap finish EXIT
+
+# Runs one named step and prints its duration. A failing command exits the
+# script through errexit, and the EXIT trap names the failed step.
+step() {
+  current_step=$1
+  shift
+  local t
+  t=$(now)
+  echo "==> $current_step"
+  "$@"
+  echo "<== $current_step step_ms=$(($(now) - t))"
+}
+
+# Retries one external command at most $1 times with a short backoff.
+retry() {
+  local attempts=$1 n=1
+  shift
+  until "$@"; do
+    if ((n >= attempts)); then
+      echo "giving up after $n attempts: $*" >&2
+      return 1
+    fi
+    echo "attempt $n failed, retrying: $*" >&2
+    sleep $((n * 2))
+    n=$((n + 1))
+  done
+}
+
+require_tools() {
+  local missing=() tool
+  for tool in "$@"; do
+    command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+  done
+  if ((${#missing[@]})); then
+    echo "missing required tools: ${missing[*]}" >&2
+    return 1
+  fi
+}
+
+fetch() {
+  curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 600 \
+    "https://builds.hex.pm/builds/$1" -o "$tmp/$2"
+  echo "$3  $tmp/$2" | sha256sum -c -
+}
+
+install_toolchain() {
+  if [[ -x $otp/bin/erl && -x $ex/bin/mix ]]; then
+    echo "OTP $OTP_VERSION and Elixir $ELIXIR_VERSION already installed"
+  else
+    require_tools curl unzip
+    fetch "otp/ubuntu-22.04/OTP-$OTP_VERSION.tar.gz" otp "$OTP_SHA256"
+    fetch "elixir/v$ELIXIR_VERSION-otp-29.zip" ex "$ELIXIR_SHA256"
+    sudo mkdir -p /opt/erlang "$ex"
+    sudo tar -xzf "$tmp/otp" -C /opt/erlang
+    sudo "$otp/Install" -minimal "$otp"
+    sudo unzip -qo "$tmp/ex" -d "$ex"
+  fi
+  sudo ln -sfn "$otp"/bin/{erl,erlc,epmd,escript,dialyzer} "$ex"/bin/{elixir,elixirc,iex,mix} /usr/local/bin/
+  elixir --version
+}
+
+install_mix_tools() {
+  if compgen -G "$HOME/.mix/archives/hex-*/ebin" >/dev/null ||
+    compgen -G "$HOME/.mix/archives/hex-*/hex-*/ebin" >/dev/null; then
+    echo "Hex already installed"
+  else
+    retry 3 mix local.hex --force
+  fi
+  if [[ -x $HOME/.mix/elixir/1-20-otp-29/rebar3 ]]; then
+    echo "rebar3 already installed"
+  else
+    retry 3 mix local.rebar --force
+  fi
+}
+
+fetch_deps() {
+  mkdir -p "$cache"
+  sha256sum mix.exs mix.lock >"$tmp/key"
+  if cmp -s "$tmp/key" "$cache/key" && [[ -s $cache/dirs ]] &&
+    (while read -r d; do [[ -d $d ]] || exit 1; done <"$cache/dirs"); then
+    echo 'JidoChat dependencies cached'
+  else
+    retry 3 mix deps.get --check-locked
+    # Fail if the fetch changed mix.exs or mix.lock.
+    sha256sum -c "$tmp/key"
+    find deps -mindepth 1 -maxdepth 1 -type d >"$cache/dirs"
+    cp "$tmp/key" "$cache/key"
+  fi
+}
+
+step "check tools" require_tools date mktemp sudo sha256sum tar cmp find
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+echo "repo $PWD"
+export PATH=/usr/local/bin:$PATH
+step "toolchain" install_toolchain
+step "hex and rebar3" install_mix_tools
+step "dependencies" fetch_deps
