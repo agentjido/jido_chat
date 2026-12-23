@@ -17,6 +17,7 @@ defmodule Jido.Chat.SerializationTest do
     Incoming,
     IngressResult,
     Markdown,
+    Media,
     Message,
     ReplyContext,
     Modal,
@@ -289,6 +290,32 @@ defmodule Jido.Chat.SerializationTest do
            } = envelope |> EventEnvelope.to_map() |> EventEnvelope.from_map()
 
     assert %ReplyContext{id: "quoted-1"} = reviver.(ReplyContext.to_map(message.reply_context))
+  end
+
+  test "quoted media survives reply context, incoming and message serialization" do
+    voice = %{
+      kind: :audio,
+      audio_role: :voice_note,
+      media_type: "audio/ogg",
+      url: "telegram://file/original"
+    }
+
+    context = ReplyContext.new(%{external_message_id: 42, media: [voice]})
+    assert [%Media{audio_role: :voice_note, url: "telegram://file/original"}] = context.media
+    assert ReplyContext.new(context) == context
+    assert context |> ReplyContext.to_map() |> ReplyContext.from_map() == context
+
+    incoming = Incoming.new(%{external_room_id: "room", external_message_id: 43, reply_context: context})
+    restored = incoming |> Incoming.to_map() |> Incoming.from_map()
+    assert restored.reply_context.media == context.media
+    assert restored.media == []
+
+    message = incoming |> Message.from_incoming() |> Message.to_map() |> Message.from_map()
+    assert message.reply_context.media == context.media
+  end
+
+  test "older reply contexts without media default to an empty list" do
+    assert %ReplyContext{text: "hello", media: []} = ReplyContext.from_map(%{"text" => "hello"})
   end
 
   test "legacy incoming and message maps revive without reply fields" do

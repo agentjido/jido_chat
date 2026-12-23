@@ -2,12 +2,11 @@ defmodule Jido.Chat.ReplyContext do
   @moduledoc """
   Shallow quoted-message context preserved with a message reply.
 
-  This is intentionally not a nested message. It contains only the quoted
-  message ID, provider ID, text, and author fields that providers can supply
-  without lookup.
+  Providers can supply the quoted message ID, provider ID, text, author and
+  media without a lookup. Quoted media stays separate from the reply's media.
   """
 
-  alias Jido.Chat.Author
+  alias Jido.Chat.{Author, Media}
 
   @schema Zoi.struct(
             __MODULE__,
@@ -15,7 +14,8 @@ defmodule Jido.Chat.ReplyContext do
               id: Zoi.string() |> Zoi.nullish(),
               external_message_id: Zoi.any() |> Zoi.nullish(),
               text: Zoi.string() |> Zoi.nullish(),
-              author: Zoi.struct(Author) |> Zoi.nullish()
+              author: Zoi.struct(Author) |> Zoi.nullish(),
+              media: Zoi.array(Zoi.struct(Media)) |> Zoi.default([])
             },
             coerce: true
           )
@@ -30,6 +30,8 @@ defmodule Jido.Chat.ReplyContext do
 
   @doc "Creates a shallow reply context from map input."
   @spec new(map()) :: t()
+  def new(%__MODULE__{} = context), do: context |> Map.from_struct() |> new()
+
   def new(attrs) when is_map(attrs) do
     attrs
     |> normalize_author()
@@ -67,7 +69,8 @@ defmodule Jido.Chat.ReplyContext do
       id: attrs[:id] || attrs["id"],
       external_message_id: attrs[:external_message_id] || attrs["external_message_id"],
       text: attrs[:text] || attrs["text"],
-      author: attrs[:author] || attrs["author"]
+      author: attrs[:author] || attrs["author"],
+      media: Media.normalize_many(attrs[:media] || attrs["media"] || [])
     }
   end
 end
