@@ -157,4 +157,38 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorkerTest do
     assert_receive :partial_connection_cleaned
     assert {:error, :killed} = Task.await(task)
   end
+
+  test "a connect that does not return in time fails startup and is stopped when it completes" do
+    test_pid = self()
+    profile = "hung-#{System.unique_integer([:positive])}"
+
+    task =
+      Task.async(fn ->
+        GenServer.start(ConnectionWorker,
+          client: client(DelayedTransport, profile),
+          admission_mfa: callback(test_pid, :signals),
+          transport: DelayedTransport,
+          connect_timeout_ms: 100,
+          config: %{profile: profile, test_pid: test_pid}
+        )
+      end)
+
+    assert_receive {:establishing, receiver}
+    assert {:ok, {:error, :connection_failed}} = Task.yield(task, 2_000)
+    send(receiver, :continue)
+    assert_receive :partial_connection_cleaned
+  end
+
+  test "an invalid connect timeout is rejected" do
+    for value <- [0, 300_001, :infinity] do
+      assert {:error, :invalid_connect_timeout} =
+               GenServer.start(ConnectionWorker,
+                 client: client(Transport, "invalid"),
+                 admission_mfa: callback(self(), :signals),
+                 transport: Transport,
+                 connect_timeout_ms: value,
+                 config: %{profile: "invalid", test_pid: self()}
+               )
+    end
+  end
 end

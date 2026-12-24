@@ -15,6 +15,9 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
   terminating the worker or consuming the host supervisor restart budget. Once
   storage is ready, a failed connect sets `status: :failed`, sends an `:error`
   lifecycle event and is not retried; call `reconnect/1`.
+
+  Each connect waits at most `:connect_timeout_ms` (default 30,000, allowed
+  range 1..300,000). A connect that completes later is stopped.
   Lifecycle actions never become chat messages. See the WhatsApp provider guide.
   """
 
@@ -25,6 +28,7 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
   alias Jido.Chat.WhatsApp.Transport.AmarulaClient
 
   @storage_retry_interval 100
+  @default_connect_timeout 30_000
 
   @type callback_mfa :: {module(), atom(), [term()]}
 
@@ -102,11 +106,13 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
     config = Keyword.fetch!(opts, :config)
 
     timeout = Keyword.get(opts, :identity_timeout_ms, 2_500)
+    connect_timeout = Keyword.get(opts, :connect_timeout_ms, @default_connect_timeout)
     transport = Keyword.get(opts, :transport, client.transport || AmarulaClient)
     # Optional transport callbacks are detected by export, so load the module first.
     Code.ensure_loaded(transport)
 
     with :ok <- validate_identity_timeout(timeout),
+         :ok <- validate_connect_timeout(connect_timeout),
          :ok <- validate_admission(admission),
          :ok <- validate_callback(lifecycle) do
       state = %{
@@ -137,6 +143,7 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
         identity_error: :not_connected,
         identity_request: nil,
         identity_timeout_ms: timeout,
+        connect_timeout_ms: connect_timeout,
         lifecycle_dispatcher: start_dispatcher(lifecycle)
       }
 
@@ -422,6 +429,19 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
 
       {:DOWN, ^monitor, :process, ^relay, _} ->
         {:stop, :connection_failed}
+    after
+      state.connect_timeout_ms ->
+        # The receiver stops a connection that completes after this point.
+        Process.demonitor(monitor, [:flush])
+        send(relay, :abandon)
+
+        receive do
+          {:connection_result, ^attempt, _} -> :ok
+        after
+          0 -> :ok
+        end
+
+        {:stop, :connection_failed}
     end
   end
 
@@ -430,11 +450,18 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
   defp establish(owner, attempt, state) do
     ref = Process.monitor(owner)
     result = connect_and_monitor(state)
-    send(owner, {:connection_result, attempt, result})
 
-    case result do
-      {:ok, conn} -> relay_loop(owner, attempt, ref, {state.transport, conn, state.connect_opts})
-      {:error, _} -> :ok
+    receive do
+      :abandon ->
+        with {:ok, conn} <- result, do: safe_stop(state.transport, conn, state.connect_opts)
+    after
+      0 ->
+        send(owner, {:connection_result, attempt, result})
+
+        case result do
+          {:ok, conn} -> relay_loop(owner, attempt, ref, {state.transport, conn, state.connect_opts})
+          {:error, _} -> :ok
+        end
     end
   end
 
@@ -498,6 +525,10 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
 
       :stop ->
         :ok
+
+      :abandon ->
+        {transport, conn, opts} = connection
+        safe_stop(transport, conn, opts)
     end
   end
 
@@ -755,6 +786,9 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
 
   defp validate_identity_timeout(value) when is_integer(value) and value > 0 and value <= 5_000, do: :ok
   defp validate_identity_timeout(_), do: {:error, :invalid_identity_timeout}
+
+  defp validate_connect_timeout(value) when is_integer(value) and value > 0 and value <= 300_000, do: :ok
+  defp validate_connect_timeout(_), do: {:error, :invalid_connect_timeout}
 
   defp account_jids(state) do
     if function_exported?(state.transport, :account_jids, 1) do

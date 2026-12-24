@@ -131,7 +131,9 @@ extension Actions.
 Source options are `:profile`, `:config` (`:storage`, `:storage_root`,
 `:sync_history`, `:sync_full_history`, `:qr_timeout`), `:connect_opts`,
 `:lifecycle_mfa`, `:lifecycle_opts`, `:identity_timeout_ms` (1..5,000, default
-2,500) and `:push_timeout`.
+2,500), `:connect_timeout_ms` (1..300,000, default 30,000) and `:push_timeout`.
+A connect that does not finish within `:connect_timeout_ms` fails cleanly, and
+the connection is stopped if it completes later.
 
 The Source emits `MessageReceived`, `MessageUpdated`, `MessageDeleted`,
 `ReactionAdded`, `ReactionRemoved` and `NormalizationFailed`. One malformed item
