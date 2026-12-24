@@ -1,0 +1,54 @@
+defmodule Jido.Chat.GitHub.NormalizerTest do
+  use ExUnit.Case, async: true
+
+  alias Jido.Chat.Client
+  alias Jido.Chat.GitHub.{Adapter, FakeTransport}
+
+  @comment %{
+    "action" => "created",
+    "repository" => %{"full_name" => "agentjido/chat"},
+    "issue" => %{"number" => 1, "title" => "Example"},
+    "comment" => %{
+      "id" => 9,
+      "body" => "hello",
+      "created_at" => "2026-01-01T00:00:00Z",
+      "user" => %{"id" => 2, "login" => "octocat"}
+    }
+  }
+
+  setup do
+    %{client: Client.new!(Adapter, id: "github-test", credentials: %{token: "test-secret"}, transport: FakeTransport)}
+  end
+
+  test "normalizes issue comment webhooks with stable identity", %{client: client} do
+    assert {:ok, first} = Jido.Chat.normalize(client, @comment)
+    assert {:ok, second} = Jido.Chat.normalize(client, @comment)
+    assert first.id == second.id
+    assert [signal] = first.signals
+    assert signal.type == "jido.chat.message.received"
+    assert signal.subject == Jido.Chat.Signal.Identity.conversation_subject(client.id, "agentjido/chat#1")
+
+    assert %{
+             "room_id" => "agentjido/chat#1",
+             "message_id" => "9",
+             "text" => "hello",
+             "sender" => %{"id" => "2", "username" => "octocat"},
+             "timestamp" => "2026-01-01T00:00:00Z",
+             "conversation_kind" => "thread",
+             "conversation_name" => "Example"
+           } = signal.data
+  end
+
+  test "keeps normalized item order and reports unsupported items", %{client: client} do
+    assert {:ok, delivery} = Jido.Chat.normalize(client, [@comment, :invalid, %{"action" => "created"}])
+    assert [received, invalid, unknown] = delivery.signals
+    assert received.data["text"] == "hello"
+    assert invalid.type == "jido.chat.normalization.failed"
+    assert invalid.data["code"] == "unsupported_item"
+    assert invalid.data["item_index"] == 1
+    assert unknown.data["item_index"] == 2
+    refute Map.has_key?(unknown.data, "room_id")
+
+    assert {:error, _} = Jido.Chat.normalize(client, :invalid)
+  end
+end
