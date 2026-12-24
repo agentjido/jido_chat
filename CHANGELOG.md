@@ -12,6 +12,25 @@ Initial Hex release of `jido_chat`.
 
 <!-- changelog -->
 
+## [v1.3.0](https://github.com/agentjido/jido_chat/compare/v1.2.1...v1.3.0) (2026-12-24)
+
+
+
+
+### Features:
+
+* preserve reply identity and quoted media in canonical messages (#93) by mikehostetler
+
+* preserve audio roles across shared chat types (#79) by Jad Tarabay
+
+* support opt-in attachment edits and reconcile sent message state (#72) by Jad Tarabay
+
+* adapter: add authentication and connection contracts (#68) by Jad Tarabay
+
+### Bug Fixes:
+
+* deps: update Decimal to 3.1.2 for CVE-2026-97853 by mikehostetler
+
 ## [v1.2.1](https://github.com/agentjido/jido_chat/compare/v1.2.0...v1.2.1) (2026-10-08)
 
 
