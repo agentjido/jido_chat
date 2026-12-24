@@ -206,6 +206,14 @@ defmodule Jido.Chat.Telegram.Normalizer do
       do: message |> field("message_thread_id") |> identifier()
   end
 
+  # Telegram also sets message_thread_id on an ordinary reply, where it names
+  # the replied-to message. Only a message flagged as a topic message belongs
+  # to a forum topic.
+  defp topic_id(message) do
+    if field(message, "is_topic_message") == true,
+      do: message |> field("message_thread_id") |> identifier()
+  end
+
   defp topic_service?(message) do
     Enum.any?(
       ~w(forum_topic_created forum_topic_edited forum_topic_closed forum_topic_reopened
@@ -306,8 +314,8 @@ defmodule Jido.Chat.Telegram.Normalizer do
     entries = [
       {"image", photo, "image/jpeg"},
       {"video", field(message, "animation"), "video/mp4"},
-      {"audio", field(message, "audio"), nil},
-      {"audio", field(message, "voice"), "audio/ogg"},
+      {{"audio", "audio_file"}, field(message, "audio"), nil},
+      {{"audio", "voice_note"}, field(message, "voice"), "audio/ogg"},
       {"video", field(message, "video"), nil},
       {"video", field(message, "video_note"), "video/mp4"},
       {"file", field(message, "document"), nil}
@@ -339,6 +347,7 @@ defmodule Jido.Chat.Telegram.Normalizer do
 
     Enum.reduce_while(entries, {:ok, []}, fn
       {kind, value, default}, {:ok, acc} ->
+        {kind, audio_role} = if is_tuple(kind), do: kind, else: {kind, nil}
         mime = media_type(field(value, "mime_type"), default)
         kind = media_kind(kind, mime)
 
@@ -352,6 +361,7 @@ defmodule Jido.Chat.Telegram.Normalizer do
             |> optional("width", field(value, "width") || field(value, "length"))
             |> optional("height", field(value, "height") || field(value, "length"))
             |> optional("duration", field(value, "duration"))
+            |> optional("audio_role", audio_role)
             |> sticker_metadata(value)
 
           {:cont, {:ok, acc ++ [item]}}

@@ -117,6 +117,33 @@ defmodule Jido.Chat.Telegram.NormalizerTest do
     assert fact.data["thread_id"] == "9"
   end
 
+  test "voice notes and audio files carry distinct audio roles", %{binding: binding} do
+    voice = %{"file_id" => "voice", "duration" => 3}
+    audio = %{"file_id" => "song", "duration" => 180, "mime_type" => "audio/ogg", "file_name" => "song.ogg"}
+
+    [fact] = normalized(binding, update(10, %{"message" => message(%{"voice" => voice})})).signals
+    assert [%{"kind" => "audio", "media_type" => "audio/ogg", "audio_role" => "voice_note"}] = fact.data["media"]
+
+    [fact] = normalized(binding, update(11, %{"message" => message(%{"audio" => audio})})).signals
+    assert [%{"kind" => "audio", "media_type" => "audio/ogg", "audio_role" => "audio_file"}] = fact.data["media"]
+
+    document = %{"file_id" => "doc", "mime_type" => "audio/mpeg"}
+    [fact] = normalized(binding, update(12, %{"message" => message(%{"document" => document})})).signals
+    assert [media] = fact.data["media"]
+    assert media["kind"] == "audio"
+    refute Map.has_key?(media, "audio_role")
+
+    raw = %ExGram.Model.Message{
+      message_id: 7,
+      chat: %ExGram.Model.Chat{id: -123, type: "supergroup"},
+      from: %ExGram.Model.User{id: 42, is_bot: false, first_name: "Peer"},
+      voice: %ExGram.Model.Voice{file_id: "voice", file_unique_id: "u", duration: 3}
+    }
+
+    [fact] = normalized(binding, %{"update_id" => 13, "message" => raw}).signals
+    assert [%{"audio_role" => "voice_note"}] = fact.data["media"]
+  end
+
   test "edited messages and edited channel posts are update facts", %{binding: binding} do
     for kind <- ~w(edited_message edited_channel_post) do
       [fact] = normalized(binding, %{"update_id" => 20, kind => message(%{"edit_date" => 200})}).signals
