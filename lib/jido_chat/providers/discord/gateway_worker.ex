@@ -5,6 +5,7 @@ defmodule Jido.Chat.Discord.GatewayWorker do
   alias Jido.Chat.Discord.{Gateway, Transport.REST}
   alias Jido.Chat.Providers.Dependencies
 
+  @captured_limit 1_024
   @events ~w(MESSAGE_CREATE MESSAGE_UPDATE MESSAGE_DELETE MESSAGE_REACTION_ADD MESSAGE_REACTION_REMOVE INTERACTION_CREATE THREAD_CREATE)
 
   @doc "Start the linked receive worker for a host Sensor."
@@ -48,7 +49,9 @@ defmodule Jido.Chat.Discord.GatewayWorker do
       reconnect_timer: nil,
       ack: true,
       retry: 0,
-      parents: %{}
+      parents: %{},
+      captured: MapSet.new(),
+      captured_order: :queue.new()
     }
 
     send(self(), :connect)
@@ -184,7 +187,7 @@ defmodule Jido.Chat.Discord.GatewayWorker do
     d = if parent = s.parents[d["channel_id"]], do: Map.put(d, "parent_id", parent), else: d
     event = Map.put(event, "d", d)
 
-    with :ok <- capture_interaction(kind, d, s),
+    with {:ok, s} <- capture_interaction(kind, d, s),
          {:ok, delivery} <- Jido.Chat.normalize(s.client, event),
          :ok <- Jido.Chat.Sensor.push(s.sensor, delivery.signals, Keyword.get(s.opts, :push_timeout, 5_000)) do
       parents = if kind == "THREAD_CREATE", do: Map.put(s.parents, d["id"], d["parent_id"]), else: s.parents
@@ -199,10 +202,38 @@ defmodule Jido.Chat.Discord.GatewayWorker do
   defp packet(%{"op" => 0, "s" => sequence}, s), do: {:noreply, %{s | sequence: sequence, retry: 0}}
   defp packet(_, s), do: {:noreply, s}
 
-  defp capture_interaction("INTERACTION_CREATE", data, s),
-    do: Jido.Chat.Discord.Interaction.capture(s.client, data, s.opts[:interaction_sink])
+  # The sink runs before admission so a control exists when the fact is handled.
+  # A resumed session can replay an interaction the Sensor then drops as a
+  # duplicate, so each interaction ID reaches the sink once per worker.
+  defp capture_interaction("INTERACTION_CREATE", data, s) do
+    id = data["id"]
 
-  defp capture_interaction(_, _, _), do: :ok
+    cond do
+      is_nil(s.opts[:interaction_sink]) ->
+        {:ok, s}
+
+      is_binary(id) and MapSet.member?(s.captured, id) ->
+        {:ok, s}
+
+      true ->
+        with :ok <- Jido.Chat.Discord.Interaction.capture(s.client, data, s.opts[:interaction_sink]),
+             do: {:ok, remember_capture(s, id)}
+    end
+  end
+
+  defp capture_interaction(_, _, s), do: {:ok, s}
+
+  defp remember_capture(s, id) do
+    captured = MapSet.put(s.captured, id)
+    order = :queue.in(id, s.captured_order)
+
+    if MapSet.size(captured) > @captured_limit do
+      {{:value, oldest}, order} = :queue.out(order)
+      %{s | captured: MapSet.delete(captured, oldest), captured_order: order}
+    else
+      %{s | captured: captured, captured_order: order}
+    end
+  end
 
   defp parents(guilds, acc),
     do:

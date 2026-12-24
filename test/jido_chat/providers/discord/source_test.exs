@@ -100,6 +100,55 @@ defmodule Jido.Chat.Discord.SourceTest do
                     }}
   end
 
+  def capture(private, target) do
+    send(target, {:captured, private.interaction_id})
+    :ok
+  end
+
+  test "a replayed interaction reaches the sink and the Sensor once" do
+    {_sensor, worker, con, _c} =
+      start_source(
+        emit: "jido.chat.action.received",
+        options: [
+          gateway: TestGateway,
+          test_pid: self(),
+          reconnect_delay: 1,
+          interaction_sink: {__MODULE__, :capture, [self()]}
+        ]
+      )
+
+    interaction = fn id ->
+      %{
+        "op" => 0,
+        "t" => "INTERACTION_CREATE",
+        "s" => 2,
+        "d" => %{
+          "type" => 3,
+          "id" => id,
+          "application_id" => "bot",
+          "channel_id" => "202",
+          "token" => "interaction-token",
+          "member" => %{"user" => %{"id" => "404"}},
+          "data" => %{"custom_id" => "proof"}
+        }
+      }
+    end
+
+    packet(worker, con, interaction.("909"))
+    assert_receive {:captured, "909"}
+    assert_receive {:signal, %Jido.Signal{data: %{"interaction_id" => "909"}}}
+
+    # A resumed session replays the same dispatch; the Sensor drops it as a duplicate.
+    packet(worker, con, interaction.("909"))
+    refute_receive {:captured, _}, 20
+    refute_receive {:signal, _}, 20
+
+    packet(worker, con, %{interaction.("910") | "s" => 3})
+    assert_receive {:captured, "910"}
+    assert_receive {:signal, %Jido.Signal{data: %{"interaction_id" => "910"}}}
+    assert :sys.get_state(worker).sequence == 3
+  end
+
   test "heartbeats, server requests and missing ACK trigger session resume" do
     {_, worker, con, _} = start_source()
     packet(worker, con, %{"op" => 11})

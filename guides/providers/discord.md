@@ -120,8 +120,10 @@ response deadline. The SDK has no implicit token store. The standard Agent Plugi
 does not supply per-interaction private execution options. An explicit host
 Action must obtain the private control and run the response. See
 `test/support/providers/discord/live_interaction_host.ex`
-for the bounded test composition. A replay can call the sink before Sensor
-deduplication. Cleanup must also cover failed admission and shutdown.
+for the bounded test composition. The worker passes each interaction ID to the
+sink once, so a session resume that replays an interaction does not reach the
+sink a second time. It remembers the last 1,024 IDs, and a restarted worker
+remembers none. Cleanup must also cover failed admission and shutdown.
 
 Neither normalization nor the Source places tokens in Signals. The Source
 does not acknowledge or answer interactions. For HTTP interaction input, use

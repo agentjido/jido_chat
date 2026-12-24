@@ -75,8 +75,9 @@ The normal Agent Plugin does not supply per-interaction private execution option
 
 The live host example in `test/support/providers/discord/live_interaction_host.ex` owns a bounded
 store, atomic removal, expiry, and process cleanup. It connects a public Agent
-Action to Chat execution with private controls. The host must also handle replay,
-failed admission, room checks, and shutdown. Source admission is not a promise of
+Action to Chat execution with private controls. The worker passes each
+interaction ID to the sink once, so a replayed interaction does not reach the
+sink twice. The host must also handle failed admission, room checks, and shutdown. Source admission is not a promise of
 a reply. A rejected event can follow an accepted event; a restarted Source/Sensor
 has no saved session or deduplication history.
 
