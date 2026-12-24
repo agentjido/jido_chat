@@ -16,6 +16,9 @@ defmodule Jido.Chat.Providers.Dependencies do
   @doc false
   @spec telegram() :: :ok | {:error, {:not_attempted, {:missing_dependency, atom()}}}
   def telegram, do: check(ex_gram: ExGram, req: Req)
+  @doc false
+  @spec teams() :: :ok | {:error, {:not_attempted, {:missing_dependency, atom()}}}
+  def teams, do: check(jose: JOSE.JWT, req: Req)
 
   @doc false
   @spec check(keyword(module())) :: :ok | {:error, {:not_attempted, {:missing_dependency, atom()}}}
