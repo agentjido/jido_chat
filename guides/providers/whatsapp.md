@@ -145,7 +145,8 @@ download URLs.
 
 Inbound batches, including history sync chunks, are admitted in deliveries of
 at most 100 items and split further when a delivery is over 1 MiB or has more
-than 20 `NormalizationFailed` facts.
+than 20 `NormalizationFailed` facts. A room ID that is empty, over 2,048 bytes
+or not UTF-8 makes only its own item a `NormalizationFailed` fact.
 
 A `:lifecycle_mfa` callback receives sanitized connection status maps with
 `category: :connection_lifecycle` and a `presentation`. It is not a chat Signal
