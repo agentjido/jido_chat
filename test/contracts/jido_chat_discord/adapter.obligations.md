@@ -15,7 +15,7 @@ Tests use fixed expectations and a recording transport. Live checks are separate
 
 ### jido_chat_discord.adapter.I2 — Unsupported operations do no I/O
 - **scope:** Public adapter boundary.
-- **must:** All seven unsupported requests return matching Failed Signals with unsupported and not_attempted.
+- **must:** All five unsupported requests return matching Failed Signals with unsupported and not_attempted.
 - **kind:** functional
 - **status:** active
 

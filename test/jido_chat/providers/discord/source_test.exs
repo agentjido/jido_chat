@@ -4,6 +4,11 @@ defmodule Jido.Chat.Discord.SourceTest do
   import Jido.Chat.Discord.Fixtures
   alias Jido.Chat.Discord.{GatewayWorker, Source, TestGateway}
 
+  defmodule RaisingGateway do
+    @moduledoc false
+    def open(_url, _opts), do: raise("gateway open failed")
+  end
+
   defp start_source(extra \\ []) do
     c =
       client(fn _, :get, "/gateway/bot", nil -> {:ok, %{"url" => "wss://gateway.example"}} end,
@@ -75,6 +80,73 @@ defmodule Jido.Chat.Discord.SourceTest do
     GenServer.stop(sensor)
     assert_receive {:DOWN, ^ref, :process, ^worker, _}
     assert_receive {:gateway_closed, ^con}
+  end
+
+  test "a Gateway reply reaches the Sensor with its reply context" do
+    {_sensor, worker, con, _c} = start_source()
+
+    d =
+      message(%{
+        "type" => 19,
+        "message_reference" => %{"message_id" => "12", "channel_id" => "202"},
+        "referenced_message" => %{"id" => "12", "channel_id" => "202", "content" => "Continue?"}
+      })
+
+    packet(worker, con, %{"op" => 0, "t" => "MESSAGE_CREATE", "s" => 2, "d" => d})
+
+    assert_receive {:signal,
+                    %Jido.Signal{
+                      data: %{"reply_to_id" => "12", "reply_context" => %{"message_id" => "12", "text" => "Continue?"}}
+                    }}
+  end
+
+  def capture(private, target) do
+    send(target, {:captured, private.interaction_id})
+    :ok
+  end
+
+  test "a replayed interaction reaches the sink and the Sensor once" do
+    {_sensor, worker, con, _c} =
+      start_source(
+        emit: "jido.chat.action.received",
+        options: [
+          gateway: TestGateway,
+          test_pid: self(),
+          reconnect_delay: 1,
+          interaction_sink: {__MODULE__, :capture, [self()]}
+        ]
+      )
+
+    interaction = fn id ->
+      %{
+        "op" => 0,
+        "t" => "INTERACTION_CREATE",
+        "s" => 2,
+        "d" => %{
+          "type" => 3,
+          "id" => id,
+          "application_id" => "bot",
+          "channel_id" => "202",
+          "token" => "interaction-token",
+          "member" => %{"user" => %{"id" => "404"}},
+          "data" => %{"custom_id" => "proof"}
+        }
+      }
+    end
+
+    packet(worker, con, interaction.("909"))
+    assert_receive {:captured, "909"}
+    assert_receive {:signal, %Jido.Signal{data: %{"interaction_id" => "909"}}}
+
+    # A resumed session replays the same dispatch; the Sensor drops it as a duplicate.
+    packet(worker, con, interaction.("909"))
+    refute_receive {:captured, _}, 20
+    refute_receive {:signal, _}, 20
+
+    packet(worker, con, %{interaction.("910") | "s" => 3})
+    assert_receive {:captured, "910"}
+    assert_receive {:signal, %Jido.Signal{data: %{"interaction_id" => "910"}}}
+    assert :sys.get_state(worker).sequence == 3
   end
 
   test "heartbeats, server requests and missing ACK trigger session resume" do
@@ -153,6 +225,25 @@ defmodule Jido.Chat.Discord.SourceTest do
              log: :redacted,
              dictionary: :redacted
            }
+
+    assert %{reason: :gateway_failure} = GatewayWorker.format_status(%{reason: {:bad_frame, "private"}})
+    assert %{reason: :input_rejected} = GatewayWorker.format_status(%{reason: :input_rejected})
+    assert %{reason: {:gateway_closed, 4004}} = GatewayWorker.format_status(%{reason: {:gateway_closed, 4004}})
+  end
+
+  test "a raising Gateway open and a Sensor exit stop the worker" do
+    Process.flag(:trap_exit, true)
+    c = client(fn _, _, _, _ -> {:ok, %{"url" => "wss://example"}} end)
+
+    {:ok, worker} = Source.start_link(c, self(), gateway: __MODULE__.RaisingGateway)
+    assert_receive {:EXIT, ^worker, :gateway_failure}
+
+    sensor = spawn(fn -> receive(do: (:stop -> :ok)) end)
+    {:ok, worker} = Source.start_link(c, sensor, gateway: TestGateway, test_pid: self())
+    assert_receive {:gateway_open, ^worker, con, _}
+    send(worker, {:EXIT, sensor, :sensor_crashed})
+    assert_receive {:EXIT, ^worker, :sensor_crashed}
+    assert_receive {:gateway_closed, ^con}
   end
 
   test "network errors, disconnects, and malformed JSON reconnect" do

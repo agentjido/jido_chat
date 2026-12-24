@@ -253,4 +253,146 @@ defmodule Jido.Chat.Discord.OperationsTest do
     ref = %{"client_id" => "discord-test", "kind" => "url", "id" => "https://example.com/file"}
     assert {:error, _} = Jido.Chat.download_file(client(), ref)
   end
+
+  defp observed(response) do
+    test = self()
+
+    client(fn _, method, path, body ->
+      send(test, {method, path, body})
+      {:ok, response}
+    end)
+  end
+
+  test "post_ephemeral answers the private interaction with an ephemeral message" do
+    c = observed(%{"resource" => %{"message" => message(%{"id" => "777", "content" => "only you"})}})
+    control = %{interaction(c, "202", "909") | user_id: "404"}
+    data = %{"room_id" => "202", "user_id" => "404", "text" => "only you"}
+
+    assert {:ok, done} =
+             Jido.Chat.execute(c, request(Jido.Chat.Signal.PostEphemeral, data), options: [interaction: control])
+
+    assert done.data["result"]["id"] == "777"
+    path = "/interactions/909/#{control.token}/callback?with_response=true"
+
+    assert_receive {:post, ^path,
+                    %{"type" => 4, "data" => %{"content" => "only you", "flags" => 64, "allowed_mentions" => _}}}
+
+    # A control for another user, room, or an expired control is rejected before I/O.
+    for bad <- [
+          %{control | user_id: "other"},
+          %{control | room_id: "other"},
+          %{control | received_at: control.received_at - 3_000},
+          :not_a_control
+        ] do
+      assert {:error, %Jido.Chat.Error{signal: failed}} =
+               Jido.Chat.execute(c, request(Jido.Chat.Signal.PostEphemeral, data), options: [interaction: bad])
+
+      assert failed.data["outcome"] == "not_attempted"
+      refute_received {:post, _, _}
+    end
+
+    assert {:error, %Jido.Chat.Error{signal: failed}} =
+             Jido.Chat.execute(c, request(Jido.Chat.Signal.PostEphemeral, data))
+
+    assert failed.data["outcome"] == "not_attempted"
+    refute_received {:post, _, _}
+
+    respond = %{"room_id" => "202", "interaction_id" => "909", "response_type" => 4}
+
+    assert {:error, %Jido.Chat.Error{signal: failed}} =
+             Jido.Chat.execute(c, request(Jido.Chat.Discord.Signal.RespondInteraction, respond),
+               options: [interaction: :not_a_control]
+             )
+
+    assert failed.data["outcome"] == "not_attempted"
+    refute_received {:post, _, _}
+
+    c = observed(%{"resource" => %{}})
+
+    assert {:error, %Jido.Chat.Error{}} =
+             Jido.Chat.execute(c, request(Jido.Chat.Signal.PostEphemeral, data), options: [interaction: control])
+  end
+
+  test "post_ephemeral does not fall back to a direct message" do
+    c = observed(message())
+    data = %{"room_id" => "202", "user_id" => "404", "text" => "private"}
+
+    assert {:error, %Jido.Chat.Error{signal: failed}} =
+             Jido.Chat.execute(c, request(Jido.Chat.Signal.PostEphemeral, data), options: [fallback_to_dm: true])
+
+    assert failed.data["outcome"] == "not_attempted"
+    refute_received {:post, _, _}
+  end
+
+  test "open_modal opens a Discord modal through the private interaction" do
+    c = observed(nil)
+    control = interaction(c, "202", "909")
+
+    modal = %{
+      "id" => "feedback",
+      "title" => "Feedback",
+      "elements" => [
+        %{"kind" => "text_input", "id" => "answer", "label" => "Answer", "required" => true, "max_length" => 100},
+        %{"kind" => "text_input", "id" => "notes", "multiline" => true, "placeholder" => "More"}
+      ]
+    }
+
+    signal = request(Jido.Chat.Signal.OpenModal, %{"room_id" => "202", "modal" => modal})
+    assert {:ok, done} = Jido.Chat.execute(c, signal, options: [interaction: control])
+    assert done.data["result"] == %{"opened" => true, "id" => "909"}
+    path = "/interactions/909/#{control.token}/callback"
+
+    assert_receive {:post, ^path,
+                    %{
+                      "type" => 9,
+                      "data" => %{
+                        "custom_id" => "feedback",
+                        "title" => "Feedback",
+                        "components" => [
+                          %{
+                            "type" => 1,
+                            "components" => [
+                              %{
+                                "type" => 4,
+                                "custom_id" => "answer",
+                                "label" => "Answer",
+                                "style" => 1,
+                                "required" => true,
+                                "max_length" => 100
+                              }
+                            ]
+                          },
+                          %{
+                            "type" => 1,
+                            "components" => [
+                              %{
+                                "type" => 4,
+                                "custom_id" => "notes",
+                                "label" => "notes",
+                                "style" => 2,
+                                "required" => false,
+                                "placeholder" => "More"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }}
+
+    # Discord modals hold only one to five text inputs.
+    for elements <- [
+          [],
+          [%{"kind" => "date_input", "id" => "when", "label" => "When"}],
+          for(i <- 1..6, do: %{"kind" => "text_input", "id" => "f#{i}", "label" => "F"})
+        ] do
+      signal = request(Jido.Chat.Signal.OpenModal, %{"room_id" => "202", "modal" => %{modal | "elements" => elements}})
+      assert {:error, %Jido.Chat.Error{signal: failed}} = Jido.Chat.execute(c, signal, options: [interaction: control])
+      assert failed.data["outcome"] == "not_attempted"
+    end
+
+    assert {:error, %Jido.Chat.Error{}} =
+             Jido.Chat.execute(c, request(Jido.Chat.Signal.OpenModal, %{"room_id" => "202", "modal" => modal}))
+
+    refute_received {:post, _, _}
+  end
 end

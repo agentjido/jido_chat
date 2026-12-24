@@ -13,7 +13,8 @@ defmodule Jido.Chat.Discord.NormalizerTest do
     assert %Jido.Signal.Catalog{} = Jido.Chat.Discord.catalog()
     assert :ok = Jido.Chat.Adapter.validate_capabilities(c.adapter)
     assert c.adapter.capabilities().send_message == :native
-    assert c.adapter.capabilities().post_ephemeral == :unsupported
+    assert c.adapter.capabilities().post_ephemeral == :native
+    assert c.adapter.capabilities().get_user == :unsupported
     assert nil == Process.whereis(Jido)
   end
 
@@ -24,6 +25,7 @@ defmodule Jido.Chat.Discord.NormalizerTest do
       message(%{
         "timestamp" => ~U[2026-10-18 12:00:00Z],
         "mentions" => [%{"id" => "bot"}],
+        "type" => 19,
         "message_reference" => %{"message_id" => 12}
       })
 
@@ -39,8 +41,119 @@ defmodule Jido.Chat.Discord.NormalizerTest do
     assert s.data["sender"]["is_self"] == false
     assert s.data["mentioned"]
     assert s.data["reply_to_id"] == "12"
+
+    # Forwards and crossposts reference another channel's message; they are not replies.
+    for other <- [
+          %{
+            "type" => 0,
+            "flags" => 16_384,
+            "message_reference" => %{"type" => 1, "message_id" => 9, "channel_id" => 7}
+          },
+          %{"type" => 19, "flags" => 2, "message_reference" => %{"message_id" => 9}},
+          %{"type" => 19, "message_reference" => %{"type" => 1, "message_id" => 9}},
+          %{"type" => 19, "message_reference" => %{"type" => 0, "message_id" => 9, "channel_id" => 7}},
+          %{"type" => 19, "message_reference" => %{"message_id" => 9, "guild_id" => 8}},
+          %{"type" => 0, "message_reference" => %{"message_id" => 9}}
+        ] do
+      assert {:ok, %{signals: [fact]}} = Jido.Chat.normalize(c, {:MESSAGE_CREATE, Map.merge(p, other)})
+      refute Map.has_key?(fact.data, "reply_to_id")
+    end
+
     assert s.data["timestamp"] == "2026-10-18T12:00:00Z"
     refute Jason.encode!(Jido.Signal.Codec.to_map(s)) =~ "test-secret"
+  end
+
+  test "a reply carries the referenced message as reply context only when it is the target" do
+    c = client()
+    p = message(%{"type" => 19, "message_reference" => %{"message_id" => 12, "channel_id" => "202"}})
+
+    assert {:ok, %{signals: [bare]}} = Jido.Chat.normalize(c, {:MESSAGE_CREATE, p})
+    assert bare.data["reply_to_id"] == "12"
+    refute Map.has_key?(bare.data, "reply_context")
+
+    referenced = %{
+      "id" => 12,
+      "channel_id" => "202",
+      "content" => "Continue?",
+      "flags" => 8_192,
+      "author" => %{"id" => 555, "username" => "jido", "global_name" => "Jido", "bot" => true},
+      "attachments" => [
+        %{"id" => 7, "content_type" => "audio/ogg", "filename" => "voice-message.ogg", "url" => "https://cdn/x"},
+        %{"id" => 8, "content_type" => "image/png", "filename" => "a.png", "width" => 2, "height" => 3}
+      ]
+    }
+
+    assert {:ok, %{signals: [reply]}} =
+             Jido.Chat.normalize(c, {:MESSAGE_CREATE, Map.put(p, "referenced_message", referenced)})
+
+    assert reply.data["reply_context"] == %{
+             "message_id" => "12",
+             "text" => "Continue?",
+             "sender" => %{
+               "id" => "555",
+               "username" => "jido",
+               "display_name" => "Jido",
+               "is_bot" => true,
+               "is_self" => false
+             },
+             "media" => [
+               %{
+                 "kind" => "audio",
+                 "name" => "voice-message.ogg",
+                 "media_type" => "audio/ogg",
+                 "audio_role" => "voice_note",
+                 "resource_ref" => %{
+                   "client_id" => "discord-test",
+                   "kind" => "media",
+                   "id" => "discord://attachment/202/12/7"
+                 }
+               },
+               %{
+                 "kind" => "image",
+                 "name" => "a.png",
+                 "media_type" => "image/png",
+                 "width" => 2,
+                 "height" => 3,
+                 "resource_ref" => %{
+                   "client_id" => "discord-test",
+                   "kind" => "media",
+                   "id" => "discord://attachment/202/12/8"
+                 }
+               }
+             ]
+           }
+
+    refute Jason.encode!(Jido.Signal.Codec.to_map(reply)) =~ "https://cdn"
+
+    # A referenced message without a channel uses the reply's channel; without flags its audio is a file.
+    minimal = referenced |> Map.drop(["channel_id", "flags", "content", "author"])
+
+    assert {:ok, %{signals: [fact]}} =
+             Jido.Chat.normalize(c, {:MESSAGE_CREATE, Map.put(p, "referenced_message", minimal)})
+
+    assert [%{"audio_role" => "audio_file", "resource_ref" => %{"id" => "discord://attachment/202/12/7"}}, _] =
+             fact.data["reply_context"]["media"]
+
+    refute Map.has_key?(fact.data["reply_context"], "sender")
+
+    for mismatch <- [
+          %{referenced | "id" => 13},
+          %{referenced | "channel_id" => "999"},
+          Map.put(referenced, "guild_id", "999"),
+          nil
+        ] do
+      assert {:ok, %{signals: [fact]}} =
+               Jido.Chat.normalize(c, {:MESSAGE_CREATE, Map.put(p, "referenced_message", mismatch)})
+
+      assert fact.data["reply_to_id"] == "12"
+      refute Map.has_key?(fact.data, "reply_context")
+    end
+
+    # A forward is not a reply, so its referenced message is not reply context.
+    forward = Map.merge(p, %{"flags" => 16_384, "referenced_message" => referenced})
+    assert {:ok, %{signals: [fact]}} = Jido.Chat.normalize(c, {:MESSAGE_CREATE, forward})
+    refute Map.has_key?(fact.data, "reply_to_id")
+    refute Map.has_key?(fact.data, "reply_context")
   end
 
   test "Gateway envelopes, structs, updates, threads and direct messages normalize" do
@@ -80,6 +193,11 @@ defmodule Jido.Chat.Discord.NormalizerTest do
 
     assert {:ok, %{signals: [s]}} = Jido.Chat.normalize(client(), message(%{"attachments" => attachments}))
     assert Enum.map(s.data["media"], & &1["kind"]) == ~w(image audio video file)
+    assert Enum.map(s.data["media"], & &1["audio_role"]) == [nil, "audio_file", nil, nil]
+
+    voice = message(%{"flags" => 8_192, "attachments" => [Enum.at(attachments, 1)]})
+    assert {:ok, %{signals: [v]}} = Jido.Chat.normalize(client(), voice)
+    assert [%{"kind" => "audio", "audio_role" => "voice_note"}] = v.data["media"]
 
     assert hd(s.data["media"])["resource_ref"] == %{
              "client_id" => "discord-test",
@@ -147,6 +265,7 @@ defmodule Jido.Chat.Discord.NormalizerTest do
 
     assert {:ok, %{signals: []}} = Jido.Chat.normalize(client(), [])
     assert {:error, _} = Jido.Chat.normalize(client(), List.duplicate(nil, 21))
+    assert {:error, %{code: :invalid_delivery}} = Jido.Chat.normalize(client(), [message() | :improper])
   end
 
   test "one malformed item does not discard a valid item" do

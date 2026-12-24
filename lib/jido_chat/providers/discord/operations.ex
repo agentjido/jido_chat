@@ -151,6 +151,28 @@ defmodule Jido.Chat.Discord.Operations do
     end
   end
 
+  # An ephemeral interaction reply reaches only the interaction's user, so the
+  # private control must belong to the requested user.
+  defp call(:post_ephemeral, c, d, opts) do
+    with {:ok, private, token} <- private_interaction(c, d["thread_id"] || d["room_id"], opts),
+         :ok <- if(private.user_id == d["user_id"], do: :ok, else: {:error, {:not_attempted, :invalid_interaction}}),
+         body = %{"type" => 4, "data" => Map.put(text_payload(d), "flags", 64)},
+         {:ok, raw} <- api(c, :post, callback(private, token) <> "?with_response=true", body, opts) do
+      case get_in(raw, ["resource", "message"]) do
+        message when is_map(message) -> message_result(c, message, "sent", d)
+        _ -> {:error, :invalid_provider_result}
+      end
+    end
+  end
+
+  defp call(:open_modal, c, d, opts) do
+    with {:ok, private, token} <- private_interaction(c, d["room_id"], opts),
+         {:ok, modal} <- modal(d["modal"]),
+         {:ok, _} <- api(c, :post, callback(private, token), %{"type" => 9, "data" => modal}, opts) do
+      {:ok, %{"opened" => true, "id" => private.interaction_id}}
+    end
+  end
+
   defp call(:send_file, c, d, opts) do
     with {:ok, bytes, filename} <- file_bytes(c, d["source"], opts),
          {:ok, raw} <-
@@ -260,6 +282,60 @@ defmodule Jido.Chat.Discord.Operations do
       nil -> {:error, {:not_attempted, :missing_interaction_token}}
       private -> Jido.Chat.Discord.Interaction.token(c, d, private)
     end
+  end
+
+  # Core requests name no interaction, so the private control supplies the ID
+  # and Interaction.token/3 checks the client, bot, room, and deadline.
+  defp private_interaction(c, room, opts) do
+    case opts[:interaction] do
+      %Jido.Chat.Discord.Interaction{interaction_id: id} = private ->
+        with {:ok, token} <- interaction_token(c, %{"room_id" => room, "interaction_id" => id}, opts),
+             do: {:ok, private, token}
+
+      nil ->
+        {:error, {:not_attempted, :missing_interaction_token}}
+
+      _ ->
+        {:error, {:not_attempted, :invalid_interaction}}
+    end
+  end
+
+  defp callback(private, token), do: "/interactions/#{private.interaction_id}/#{token}/callback"
+
+  # Discord modals hold one to five text inputs, each in its own action row.
+  defp modal(value) do
+    modal = Jido.Chat.Modal.new(value)
+
+    if modal.elements != [] and length(modal.elements) <= 5 and Enum.all?(modal.elements, &(&1.kind == :text_input)) do
+      {:ok,
+       %{
+         "custom_id" => modal.callback_id || "modal",
+         "title" => modal.title,
+         "components" =>
+           Enum.map(modal.elements, fn e ->
+             %{
+               "type" => 1,
+               "components" => [
+                 compact(%{
+                   "type" => 4,
+                   "custom_id" => e.id,
+                   "label" => e.label || e.id,
+                   "style" => if(e.multiline, do: 2, else: 1),
+                   "required" => e.required,
+                   "value" => e.value,
+                   "placeholder" => e.placeholder,
+                   "min_length" => e.min_length,
+                   "max_length" => e.max_length
+                 })
+               ]
+             }
+           end)
+       }}
+    else
+      {:error, {:not_attempted, :unsupported_modal}}
+    end
+  rescue
+    _ -> {:error, {:not_attempted, :unsupported_modal}}
   end
 
   defp thread(raw, d),

@@ -19,7 +19,7 @@
   "fetch_subject": "unsupported",
   "get_thread_participants": "unsupported",
   "mark_as_read": "unsupported",
-  "post_ephemeral": "unsupported",
-  "open_modal": "unsupported",
+  "post_ephemeral": "native",
+  "open_modal": "native",
   "load_options": "unsupported"
 }

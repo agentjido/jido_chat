@@ -6,11 +6,14 @@ defmodule Jido.Chat.Discord.Interaction do
   storage, atomic single-use lookup, and cleanup on expiry and shutdown. Pass
   the value as `:interaction` in private execution options to RespondInteraction.
   The initial response must start within three seconds of Gateway receipt.
+  Set `received_at` from `System.monotonic_time(:millisecond)` at receipt.
+  `user_id` is the interacting user; PostEphemeral requires it to match the
+  request's user. The Source and `Jido.Chat.Discord.Webhook.handle/4` set it.
   No store or per-interaction execution options are supplied by the Agent Plugin.
   """
   @derive {Inspect, only: []}
   @enforce_keys [:client_id, :bot_id, :room_id, :interaction_id, :token, :received_at]
-  defstruct @enforce_keys
+  defstruct @enforce_keys ++ [:user_id]
 
   @type t :: %__MODULE__{
           client_id: String.t(),
@@ -18,7 +21,8 @@ defmodule Jido.Chat.Discord.Interaction do
           room_id: String.t(),
           interaction_id: String.t(),
           token: String.t(),
-          received_at: integer()
+          received_at: integer(),
+          user_id: String.t() | nil
         }
 
   @doc false
@@ -40,7 +44,8 @@ defmodule Jido.Chat.Discord.Interaction do
                room_id: room,
                interaction_id: id,
                token: token,
-               received_at: System.monotonic_time(:millisecond)
+               received_at: System.monotonic_time(:millisecond),
+               user_id: Jido.Chat.Discord.Normalizer.id(event["user"] || get_in(event, ["member", "user"]), "id")
              }
              | args
            ]) do

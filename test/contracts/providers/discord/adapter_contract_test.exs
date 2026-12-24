@@ -45,7 +45,7 @@ defmodule Jido.Chat.Discord.AdapterContractTest do
   end
 
   @tag obligation: "jido_chat_discord.adapter.I2"
-  test "all seven unsupported core operations fail before any provider I/O" do
+  test "all five unsupported core operations fail before any provider I/O" do
     c = client(fn _, _, _, _ -> flunk("unsupported operation performed I/O") end)
     assert :ok = Chat.AdapterTestKit.Assertions.assert_unsupported_operations(c)
 
@@ -54,8 +54,6 @@ defmodule Jido.Chat.Discord.AdapterContractTest do
       {Chat.Signal.FetchSubject, %{"room_id" => "202"}},
       {Chat.Signal.GetThreadParticipants, %{"room_id" => "202", "thread_id" => "555"}},
       {Chat.Signal.MarkAsRead, %{"room_id" => "202", "message_id" => "101"}},
-      {Chat.Signal.PostEphemeral, %{"room_id" => "202", "user_id" => "404", "text" => "hello"}},
-      {Chat.Signal.OpenModal, %{"room_id" => "202", "modal" => %{"title" => "Form"}}},
       {Chat.Signal.LoadOptions,
        %{"room_id" => "202", "interaction_id" => "909", "query" => "", "action_id" => "action"}}
     ]

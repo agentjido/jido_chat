@@ -424,7 +424,7 @@
           "status": "active",
           "testable": true,
           "tests": [
-            "test all seven unsupported core operations fail before any provider I/O"
+            "test all five unsupported core operations fail before any provider I/O"
           ]
         },
         "jido_chat_discord.adapter.I3": {
