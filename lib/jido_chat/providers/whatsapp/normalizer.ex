@@ -97,7 +97,7 @@ defmodule Jido.Chat.WhatsApp.Normalizer do
           "mentions" => Enum.map(attrs.mentions, & &1.user_id)
         }
         |> optional("reply_to_id", reply)
-        |> optional("thread_id", if(reply, do: Message.thread_id(room, reply)))
+        |> optional("thread_id", thread_id(attrs))
         |> optional("media", media)
         |> optional("timestamp", timestamp(attrs.timestamp))
         |> optional("conversation_name", attrs.chat_title)
@@ -123,7 +123,7 @@ defmodule Jido.Chat.WhatsApp.Normalizer do
           "text" => attrs.text
         }
         |> optional("sender", actor(attrs.author))
-        |> optional("thread_id", attrs.external_thread_id)
+        |> optional("thread_id", thread_id(attrs))
         |> optional("media", media)
         |> optional("timestamp", timestamp(attrs.timestamp))
 
@@ -146,7 +146,7 @@ defmodule Jido.Chat.WhatsApp.Normalizer do
           "message_id" => target_id(item)
         }
         |> optional("actor_id", attrs.external_user_id)
-        |> optional("thread_id", attrs.external_thread_id)
+        |> optional("thread_id", thread_id(attrs))
         |> optional("timestamp", timestamp(attrs.timestamp))
 
       signal(client, Signal.MessageDeleted, room, data)
@@ -175,6 +175,12 @@ defmodule Jido.Chat.WhatsApp.Normalizer do
       _ -> {:error, :invalid}
     end
   end
+
+  # Received, edited and deleted messages share one chat-scoped reply thread ID.
+  defp thread_id(%{external_thread_id: reply, external_room_id: room}) when is_binary(reply),
+    do: Message.thread_id(room, reply)
+
+  defp thread_id(_attrs), do: nil
 
   defp signal(client, definition, room, data) do
     subject = if is_binary(room), do: Identity.conversation_subject(client.id, room)
