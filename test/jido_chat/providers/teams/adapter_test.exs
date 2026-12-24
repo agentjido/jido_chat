@@ -29,6 +29,11 @@ defmodule Jido.Chat.Teams.AdapterTest do
       if pid = opts[:test_pid], do: send(pid, {:deleted, reference.conversation_id, id})
       opts[:delete_result] || {:ok, %{"acknowledged" => true}}
     end
+
+    def download_media(url, opts) do
+      if pid = opts[:test_pid], do: send(pid, {:download, url, opts[:max_media_bytes]})
+      opts[:download_result] || {:ok, "bytes"}
+    end
   end
 
   setup do
@@ -96,7 +101,7 @@ defmodule Jido.Chat.Teams.AdapterTest do
       Adapter.capabilities() |> Enum.filter(&(elem(&1, 1) == :native)) |> Keyword.keys()
 
     assert Enum.sort(native) ==
-             [:delete_message, :edit_message, :fetch_metadata, :send_message, :start_typing]
+             [:delete_message, :download_file, :edit_message, :fetch_metadata, :send_message, :start_typing]
   end
 
   test "sends typing and replies to a parent activity", %{room: room} do
@@ -168,6 +173,45 @@ defmodule Jido.Chat.Teams.AdapterTest do
 
     assert {:error, %{code: :provider_failure}} =
              Jido.Chat.send_text(client, "conversation-1", "x")
+  end
+
+  test "downloads an inbound attachment through its media reference" do
+    client =
+      Client.new!(Adapter,
+        id: "teams-media",
+        transport: FakeTransport,
+        config: [test_pid: self(), max_media_bytes: 10]
+      )
+
+    url = "https://contoso.sharepoint.com/download/report"
+    ref = %{"client_id" => client.id, "kind" => "media", "id" => url}
+
+    assert {:ok, signal} = Jido.Chat.download_file(client, ref)
+    assert signal.data["result"] == %{"content_base64" => Base.encode64("bytes")}
+    assert_received {:download, ^url, 10}
+
+    assert {:error, %{code: :provider_failure} = error} =
+             Jido.Chat.download_file(client, %{ref | "kind" => "url"})
+
+    assert error.signal.data["outcome"] == "not_attempted"
+    refute_received {:download, _, _}
+
+    for {result, outcome} <- [
+          {{:error, :media_too_large}, "rejected"},
+          {{:error, :untrusted_media_url}, "not_attempted"},
+          {{:ok, :not_bytes}, "unknown"}
+        ] do
+      client = %{client | config: [download_result: result]}
+      assert {:error, error} = Jido.Chat.download_file(client, ref)
+      assert error.signal.data["outcome"] == outcome
+    end
+  end
+
+  test "reports outbound reactions as unsupported because the Bot Connector has none", %{room: room} do
+    client = Client.new!(Adapter, id: "teams-reactions", transport: FakeTransport)
+
+    assert {:error, %{code: :unsupported}} = Jido.Chat.add_reaction(client, room, "a1", "like")
+    assert {:error, %{code: :unsupported}} = Jido.Chat.remove_reaction(client, room, "a1", "like")
   end
 
   test "classifies Bot Connector failures by outcome", %{room: room} do

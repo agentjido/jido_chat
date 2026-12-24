@@ -7,8 +7,12 @@ defmodule Jido.Chat.Teams.Operations do
     :invalid_conversation_reference,
     :missing_conversation_reference,
     :invalid_service_url,
-    :untrusted_service_url
+    :untrusted_service_url,
+    :invalid_media_url,
+    :untrusted_media_url,
+    :invalid_max_media_bytes
   ]
+  @refused_media [:media_too_large, :too_many_redirects, :invalid_media_redirect, :invalid_media_body]
 
   @doc false
   @spec invoke(atom(), Client.t() | term(), map(), keyword()) :: {:ok, map()} | {:error, term()}
@@ -73,6 +77,14 @@ defmodule Jido.Chat.Teams.Operations do
     end
   end
 
+  defp call(:download_file, client, %{"resource_ref" => %{"kind" => "media", "id" => url}}, opts) do
+    with {:ok, bytes} when is_binary(bytes) <- client.transport.download_media(url, opts) do
+      {:ok, %{"content_base64" => Base.encode64(bytes)}}
+    end
+  end
+
+  defp call(:download_file, _client, _data, _opts), do: {:error, {:not_attempted, :invalid_media_reference}}
+
   defp call(_, _, _, _), do: {:error, {:not_attempted, :unsupported}}
 
   defp send(client, reference, reply_to_id, activity, opts) when is_binary(reply_to_id),
@@ -116,6 +128,7 @@ defmodule Jido.Chat.Teams.Operations do
   defp failure(%{__exception__: true, reason: :timeout}), do: {:unknown, :timeout, %{}}
   defp failure(:timeout), do: {:unknown, :timeout, %{}}
   defp failure(reason) when reason in @before_io, do: {:not_attempted, reason}
+  defp failure(reason) when reason in @refused_media, do: {:rejected, :provider_failure}
   defp failure(_reason), do: {:unknown, :provider_failure, %{}}
 
   defp identifier(nil), do: nil

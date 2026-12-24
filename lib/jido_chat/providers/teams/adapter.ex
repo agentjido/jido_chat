@@ -5,7 +5,7 @@ defmodule Jido.Chat.Teams.Adapter do
   alias Jido.Chat.Teams
   alias Jido.Chat.Teams.{Normalizer, Operations}
 
-  @native ~w(send_message edit_message delete_message start_typing fetch_metadata)a
+  @native ~w(send_message edit_message delete_message start_typing fetch_metadata download_file)a
 
   @impl true
   def channel_type, do: :teams

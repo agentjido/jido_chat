@@ -9,7 +9,6 @@ defmodule Jido.Chat.Teams.Transport do
   @type api_result :: {:ok, map()} | {:error, term()}
 
   @doc "Sends an Activity to the conversation."
-
   @callback send_activity(ConversationRef.t(), map(), keyword()) :: api_result()
 
   @doc "Sends an Activity as a reply to the Activity with the given ID."
@@ -20,4 +19,7 @@ defmodule Jido.Chat.Teams.Transport do
 
   @doc "Deletes the Activity with the given ID. A success returns `{:ok, map()}`."
   @callback delete_activity(ConversationRef.t(), String.t(), keyword()) :: api_result()
+
+  @doc "Downloads the bytes of an inbound attachment URL."
+  @callback download_media(String.t(), keyword()) :: {:ok, binary()} | {:error, term()}
 end
