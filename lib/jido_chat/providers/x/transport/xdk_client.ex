@@ -32,6 +32,11 @@ defmodule Jido.Chat.X.Transport.XdkClient do
     request(:get_events_by_conversation_id, [conversation_id, query_opts(opts)], opts)
   end
 
+  @impl true
+  def fetch_participant_messages(participant_id, opts) do
+    request(:get_events_by_participant_id, [participant_id, query_opts(opts)], opts)
+  end
+
   defp request(method, args, opts) do
     with :ok <- Dependencies.check(xdk_elixir: Xdk.DirectMessages) do
       apply(Xdk.DirectMessages, method, [client!(opts) | args])

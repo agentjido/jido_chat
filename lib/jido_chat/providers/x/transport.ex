@@ -8,4 +8,6 @@ defmodule Jido.Chat.X.Transport do
   @callback fetch_dm_event(String.t(), keyword()) :: {:ok, map()} | {:error, term()}
   @callback fetch_conversation_messages(String.t(), keyword()) ::
               {:ok, list(map()) | map()} | {:error, term()}
+  @callback fetch_participant_messages(String.t(), keyword()) ::
+              {:ok, list(map()) | map()} | {:error, term()}
 end

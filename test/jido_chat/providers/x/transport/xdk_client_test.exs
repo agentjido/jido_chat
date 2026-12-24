@@ -23,6 +23,10 @@ defmodule Jido.Chat.X.Transport.XdkClientTest do
     assert_raise ArgumentError, ~r/missing :xdk_client/, fn ->
       XdkClient.fetch_conversation_messages("c1", [])
     end
+
+    assert_raise ArgumentError, ~r/missing :xdk_client/, fn ->
+      XdkClient.fetch_participant_messages("u1", [])
+    end
   end
 
   test "rejects old client aliases and filters query input before XDK" do
@@ -47,7 +51,7 @@ defmodule Jido.Chat.X.Transport.XdkClientTest do
   end
 
   test "maps operations and query options through XDK without external I/O" do
-    {listen_socket, port} = start_http_server(self(), 5)
+    {listen_socket, port} = start_http_server(self(), 6)
     finch = :"Jido.Chat.X.TransportTest.Finch.#{System.unique_integer([:positive])}"
     start_supervised!({Finch, name: finch})
     client = Xdk.new(base_url: "http://127.0.0.1:#{port}", finch: finch)
@@ -74,6 +78,13 @@ defmodule Jido.Chat.X.Transport.XdkClientTest do
                ignored: :value
              )
 
+    assert {:ok, _} =
+             XdkClient.fetch_participant_messages("u1",
+               xdk_client: client,
+               cursor: "after",
+               limit: 5
+             )
+
     assert_receive {:http_request, "POST /2/dm_conversations/with/u1/messages HTTP/1.1", first}
     assert first =~ ~s({"text":"hello"})
 
@@ -94,6 +105,11 @@ defmodule Jido.Chat.X.Transport.XdkClientTest do
     assert page_request =~ "max_results=20"
     assert page_request =~ "expansions=sender_id"
     refute page_request =~ "ignored"
+
+    assert_receive {:http_request, participant_line, participant_request}
+    assert participant_line =~ "GET /2/dm_conversations/with/u1/dm_events?"
+    assert participant_request =~ "pagination_token=after"
+    assert participant_request =~ "max_results=5"
 
     :ok = :gen_tcp.close(listen_socket)
   end

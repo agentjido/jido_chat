@@ -1,19 +1,20 @@
 defmodule Jido.Chat.X.Normalizer do
   @moduledoc false
 
+  import Jido.Chat.X.Fields
+
   alias Jido.Chat.{Client, Delivery}
   alias Jido.Chat.Signal.{Identity, MessageReceived, NormalizationFailed, Policy}
 
   @doc false
-  @spec normalize(Client.t(), term()) :: {:ok, Delivery.t()} | {:error, term()}
+  @spec normalize(Client.t() | term(), term()) ::
+          {:ok, Delivery.t()} | {:error, Jido.Chat.Errors.Contract.t()}
   def normalize(%Client{} = client, input) when is_map(input) or is_list(input) do
     events = inputs(input)
     delivery_id = "x:" <> digest({client.id, Enum.map(events, &event_key/1)})
 
     with {:ok, signals} <- map_events(client, delivery_id, events),
          do: Delivery.new(client, delivery_id, signals)
-  rescue
-    _ -> Policy.error(:invalid_delivery)
   catch
     _, _ -> Policy.error(:invalid_delivery)
   end
@@ -52,12 +53,11 @@ defmodule Jido.Chat.X.Normalizer do
   defp map_event(client, delivery_id, event, index) when is_map(event) do
     details = event_details(event)
 
-    if message_event?(details) do
-      # A message the Signal schema rejects fails on its own, as other invalid items do.
-      with {:error, _reason} <- message_signal(client, delivery_id, event, details),
-           do: failure(client, delivery_id, event, index, "invalid", details.room_id)
+    with true <- message_event?(details),
+         {:ok, signal} <- message_signal(client, delivery_id, event, details) do
+      {:ok, signal}
     else
-      failure(client, delivery_id, event, index, details.kind, details.room_id)
+      _ -> failure(client, delivery_id, event, index, details.kind, details.room_id)
     end
   end
 
@@ -65,27 +65,31 @@ defmodule Jido.Chat.X.Normalizer do
     do: failure(client, delivery_id, event, index, "invalid", nil)
 
   defp event_details(event) do
-    message_data = get_in(event, ["message_create", "message_data"]) || %{}
-    sender_id = field(event, "sender_id") || get_in(event, ["message_create", "sender_id"])
-    conversation_id = field(event, "dm_conversation_id") || field(event, "conversation_id")
+    message_data = path(event, ["message_create", "message_data"])
+
+    sender_id =
+      identifier(field(event, "sender_id") || path(event, ["message_create", "sender_id"]))
+
+    conversation_id =
+      identifier(field(event, "dm_conversation_id") || field(event, "conversation_id"))
 
     %{
       kind: field(event, "type") || field(event, "event_type") || "message_create",
+      # A legacy message_create body must be an object when present.
+      shape_ok: is_nil(field(event, "message_create")) or is_map(field(event, "message_create")),
       message_data: message_data,
       sender_id: sender_id,
-      message_id: field(event, "id") || field(event, "dm_event_id"),
+      message_id: event_id(event),
       conversation_id: conversation_id,
       room_id: room_id(conversation_id, sender_id)
     }
   end
 
-  defp room_id(conversation_id, _sender_id) when not is_nil(conversation_id),
-    do: "conversation:" <> to_string(conversation_id)
-
-  defp room_id(_conversation_id, sender_id), do: identifier(sender_id)
+  defp room_id(nil, sender_id), do: sender_id
+  defp room_id(conversation_id, _sender_id), do: "conversation:" <> conversation_id
 
   defp message_event?(details) do
-    details.kind in ["MessageCreate", "message_create"] and present?(details.room_id) and
+    details.kind in ["MessageCreate", "message_create"] and details.shape_ok and present?(details.room_id) and
       present?(details.message_id) and present?(details.sender_id)
   end
 
@@ -95,15 +99,15 @@ defmodule Jido.Chat.X.Normalizer do
         "item_id" => "x:item:" <> event_key(event),
         "delivery_id" => delivery_id,
         "room_id" => details.room_id,
-        "message_id" => identifier(details.message_id),
-        "sender" => %{"id" => identifier(details.sender_id)},
+        "message_id" => details.message_id,
+        "sender" => %{"id" => details.sender_id},
         "text" => field(event, "text") || field(details.message_data, "text") || "",
         "conversation_kind" => "direct"
       }
-      |> optional("thread_id", identifier(details.conversation_id))
+      |> optional("thread_id", details.conversation_id)
       |> optional(
         "timestamp",
-        timestamp(field(event, "created_at") || field(event, "created_timestamp"))
+        identifier(field(event, "created_at") || field(event, "created_timestamp"))
       )
 
     signal(client, MessageReceived, details.room_id, data)
@@ -132,8 +136,7 @@ defmodule Jido.Chat.X.Normalizer do
     definition.new(data, source: client.source, subject: subject)
   end
 
-  defp event_key(event) when is_map(event),
-    do: identifier(field(event, "id") || field(event, "dm_event_id")) || digest(event)
+  defp event_key(event) when is_map(event), do: event_id(event) || digest(event)
 
   defp event_key(event), do: digest(event)
 
@@ -149,21 +152,5 @@ defmodule Jido.Chat.X.Normalizer do
 
   defp canonical(value) when is_list(value), do: Enum.map(value, &canonical/1)
   defp canonical(value), do: value
-  defp identifier(nil), do: nil
-  defp identifier(value), do: to_string(value)
   defp present?(value), do: is_binary(value) and value != ""
-  defp timestamp(nil), do: nil
-  defp timestamp(value), do: to_string(value)
-  defp optional(map, _, nil), do: map
-  defp optional(map, key, value), do: Map.put(map, key, value)
-
-  defp field(map, key) when is_map(map) do
-    Map.get(map, key) ||
-      Enum.find_value(map, fn
-        {atom, value} when is_atom(atom) -> if Atom.to_string(atom) == key, do: value
-        _ -> nil
-      end)
-  end
-
-  defp field(_, _), do: nil
 end
