@@ -13,18 +13,30 @@ defmodule Jido.Chat.GitHub do
     * `:receive_timeout` - Req receive timeout in milliseconds.
     * `:req_adapter` - Req adapter module, for tests. Req's default adapter is used when unset.
 
+  `Jido.Chat.GitHub.OpenIssue` is a native Action that opens an issue with a
+  title and an optional body in a repository room, `owner/repository`.
+
   See the GitHub provider guide for operations, events and errors.
   """
 
   alias Jido.Chat.GitHub.Adapter
+  alias Jido.Chat.Operations.Definition, as: Operation
 
   @doc "Returns the canonical GitHub adapter module."
   @spec adapter() :: module()
   def adapter, do: Adapter
 
-  @doc "Returns provider-specific request and Action pairs."
+  @doc "Returns the native GitHub Actions."
+  @spec actions() :: [module()]
+  def actions, do: Enum.map(Adapter.operation_definitions(), & &1.action)
+
+  @doc "Returns native request and Action pairs."
   @spec operations() :: [{module(), module()}]
-  def operations, do: []
+  def operations, do: Enum.map(Adapter.operation_definitions(), &Operation.pair/1)
+
+  @doc "Returns native request, completion, and failure definitions."
+  @spec signal_definitions() :: [module()]
+  def signal_definitions, do: Enum.flat_map(Adapter.operation_definitions(), &Operation.signal_definitions/1)
 
   @doc "Returns the incoming facts normalized by GitHub."
   @spec event_definitions() :: [module()]
@@ -35,4 +47,8 @@ defmodule Jido.Chat.GitHub do
       Jido.Chat.Signal.NormalizationFailed
     ]
   end
+
+  @doc "Builds a catalog with core Chat and native GitHub definitions."
+  @spec catalog() :: Jido.Signal.Catalog.t()
+  def catalog, do: Jido.Signal.Catalog.new!(Jido.Chat.signal_definitions() ++ signal_definitions())
 end
