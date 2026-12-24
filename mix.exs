@@ -76,7 +76,9 @@ defmodule Jido.Chat.MixProject do
       {:boundary, "~> 0.11", runtime: false},
 
       # Provider-only SDKs. Req, Mint, and WebSockex are already in Jido's dependency graph.
+      {:amarula, "~> 0.6.2", optional: true},
       {:ex_gram, "~> 0.71.0", optional: true},
+      {:jose, "~> 1.11", optional: true},
       {:mint_web_socket, "~> 1.0.6", optional: true},
       {:xdk_elixir, "~> 1.0", optional: true},
 
