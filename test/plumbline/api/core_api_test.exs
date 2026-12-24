@@ -233,6 +233,7 @@ defmodule Jido.Chat.PublicAPI.CoreTest do
             media:
               %Jido.Chat.Media{
                 alt_text: term(),
+                audio_role: term(),
                 caption: term(),
                 duration: term(),
                 height: term(),
@@ -485,6 +486,7 @@ defmodule Jido.Chat.PublicAPI.CoreTest do
     @spec schema() :: Jido.Joi.schema()
     @spec to_map(t()) :: map()
     @struct alt_text: :optional,
+            audio_role: :optional,
             caption: :optional,
             duration: :optional,
             height: :optional,
@@ -496,6 +498,7 @@ defmodule Jido.Chat.PublicAPI.CoreTest do
             width: :optional
     @type t() :: %Jido.Chat.Media{
             alt_text: binary() | nil | nil,
+            audio_role: :audio_file | :voice_note | nil | nil,
             caption: binary() | nil | nil,
             duration: nil | nil | number(),
             height: integer() | nil | nil,

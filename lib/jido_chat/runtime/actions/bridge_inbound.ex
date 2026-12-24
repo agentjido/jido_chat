@@ -95,6 +95,7 @@ defmodule Jido.Chat.Runtime.Actions.BridgeInbound do
         width: value["width"],
         height: value["height"],
         duration: value["duration"],
+        audio_role: value["audio_role"],
         metadata: value["metadata"] || %{}
       })
 

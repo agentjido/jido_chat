@@ -125,6 +125,7 @@ defmodule Jido.Chat.Signal.Schemas do
       "width" => Jido.Joi.integer() |> Jido.Joi.min(0) |> Jido.Joi.optional(),
       "height" => Jido.Joi.integer() |> Jido.Joi.min(0) |> Jido.Joi.optional(),
       "duration" => Jido.Joi.number() |> Jido.Joi.min(0) |> Jido.Joi.optional(),
+      "audio_role" => Jido.Joi.enum(["voice_note", "audio_file"]) |> Jido.Joi.optional(),
       "metadata" => Jido.Joi.map() |> Jido.Joi.optional()
     })
   end

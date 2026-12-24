@@ -66,6 +66,7 @@ defmodule Jido.Chat.Signal.MessageReceived do
                 "id" => Jido.Joi.string() |> Jido.Joi.min(1) |> Jido.Joi.optional(),
                 "message_id" => Jido.Joi.string() |> Jido.Joi.min(1) |> Jido.Joi.optional(),
                 "text" => Jido.Joi.string() |> Jido.Joi.optional(),
+                "media" => Jido.Joi.array(Jido.Chat.Signal.Schemas.media()) |> Jido.Joi.optional(),
                 "sender" =>
                   Jido.Joi.map(
                     %{

@@ -57,6 +57,54 @@ defmodule Jido.Chat.PortableValuesTest do
     end
   end
 
+  test "media keeps a known audio role only on audio and round trips it" do
+    source = FileSource.url("https://example.test/a.ogg")
+
+    voice =
+      Media.new(%{"kind" => "audio", "source" => source, "media_type" => "audio/ogg", "audio_role" => "voice_note"})
+
+    file = Media.new(%{kind: :audio, source: source, media_type: "audio/ogg", audio_role: :audio_file})
+
+    assert voice.audio_role == :voice_note
+    assert file.audio_role == :audio_file
+    assert voice.media_type == file.media_type
+    assert Media.from_map(Media.to_map(voice)) == voice
+    assert Media.new(%{kind: :audio, source: source, audio_role: "podcast"}).audio_role == nil
+    assert Media.new(%{kind: :audio, source: source}).audio_role == nil
+    assert Media.new(%{kind: :video, source: source, audio_role: :voice_note}).audio_role == nil
+  end
+
+  test "a received message carries the quoted message's media apart from its own" do
+    quoted = %{
+      "kind" => "audio",
+      "resource_ref" => %{"id" => "voice-42", "client_id" => "support", "kind" => "media"},
+      "media_type" => "audio/ogg",
+      "audio_role" => "voice_note"
+    }
+
+    data = %{
+      "item_id" => "item-43",
+      "delivery_id" => "delivery-43",
+      "room_id" => "room-1",
+      "message_id" => "43",
+      "sender" => %{"id" => "user-1"},
+      "text" => "And in 2018?",
+      "reply_to_id" => "42",
+      "media" => [],
+      "reply_context" => %{"message_id" => "42", "media" => [quoted]}
+    }
+
+    assert {:ok, signal} = Jido.Chat.Signal.Policy.new(Jido.Chat.Signal.MessageReceived, data)
+    assert signal.data["media"] == []
+    assert [%{"audio_role" => "voice_note"}] = signal.data["reply_context"]["media"]
+
+    assert {:error, _} =
+             Jido.Chat.Signal.Policy.new(
+               Jido.Chat.Signal.MessageReceived,
+               put_in(data, ["reply_context", "media"], [Map.put(quoted, "audio_role", "podcast")])
+             )
+  end
+
   test "all content variants keep portable values and accessible fallbacks" do
     reference = ResourceRef.new(%{id: "file-1", client_id: "support", kind: :file})
     source = FileSource.reference(reference, filename: "report.txt")

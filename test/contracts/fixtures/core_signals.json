@@ -1025,6 +1025,13 @@
                     "width": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "audio_role": {
+                      "type": "string",
+                      "enum": [
+                        "voice_note",
+                        "audio_file"
+                      ]
                     }
                   }
                 }
@@ -1932,6 +1939,13 @@
                     "width": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "audio_role": {
+                      "type": "string",
+                      "enum": [
+                        "voice_note",
+                        "audio_file"
+                      ]
                     }
                   }
                 }
@@ -2551,6 +2565,13 @@
                     "width": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "audio_role": {
+                      "type": "string",
+                      "enum": [
+                        "voice_note",
+                        "audio_file"
+                      ]
                     }
                   }
                 }
@@ -2941,6 +2962,13 @@
                     "width": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "audio_role": {
+                      "type": "string",
+                      "enum": [
+                        "voice_note",
+                        "audio_file"
+                      ]
                     }
                   }
                 }
@@ -3491,6 +3519,13 @@
                     "width": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "audio_role": {
+                      "type": "string",
+                      "enum": [
+                        "voice_note",
+                        "audio_file"
+                      ]
                     }
                   }
                 }
@@ -4137,6 +4172,13 @@
                 "width": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "audio_role": {
+                  "type": "string",
+                  "enum": [
+                    "voice_note",
+                    "audio_file"
+                  ]
                 }
               }
             }
@@ -4222,6 +4264,86 @@
               },
               "text": {
                 "type": "string"
+              },
+              "media": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "kind",
+                    "resource_ref"
+                  ],
+                  "properties": {
+                    "audio_role": {
+                      "type": "string",
+                      "enum": [
+                        "voice_note",
+                        "audio_file"
+                      ]
+                    },
+                    "caption": {
+                      "type": "string"
+                    },
+                    "duration": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "image",
+                        "audio",
+                        "video",
+                        "file"
+                      ]
+                    },
+                    "media_type": {
+                      "type": "string"
+                    },
+                    "metadata": {
+                      "type": "object"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "resource_ref": {
+                      "type": "object",
+                      "required": [
+                        "client_id",
+                        "id",
+                        "kind"
+                      ],
+                      "properties": {
+                        "client_id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "file",
+                            "media",
+                            "url"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "width": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false
+                }
               }
             }
           },
@@ -4393,6 +4515,13 @@
                 "width": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "audio_role": {
+                  "type": "string",
+                  "enum": [
+                    "voice_note",
+                    "audio_file"
+                  ]
                 }
               }
             }
@@ -5128,6 +5257,13 @@
                     "width": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "audio_role": {
+                      "type": "string",
+                      "enum": [
+                        "voice_note",
+                        "audio_file"
+                      ]
                     }
                   }
                 }
@@ -5479,6 +5615,13 @@
                           "width": {
                             "type": "integer",
                             "minimum": 0
+                          },
+                          "audio_role": {
+                            "type": "string",
+                            "enum": [
+                              "voice_note",
+                              "audio_file"
+                            ]
                           }
                         }
                       }

@@ -1,9 +1,17 @@
 defmodule Jido.Chat.Media do
-  @moduledoc "Portable media attached to a Post or Message."
+  @moduledoc """
+  Portable media attached to a Post or Message.
+
+  `audio_role` records how the provider classified audio: `:voice_note` for a
+  recorded voice message and `:audio_file` for an uploaded audio file. Both can
+  share a media type such as `audio/ogg`. The role is `nil` when the provider
+  gave none, when the value is unknown, and for every kind other than `:audio`.
+  """
 
   alias Jido.Chat.FileSource
 
   @kinds [:image, :audio, :video, :file]
+  @audio_roles [:voice_note, :audio_file]
   @fields [
     :kind,
     :source,
@@ -14,6 +22,7 @@ defmodule Jido.Chat.Media do
     :width,
     :height,
     :duration,
+    :audio_role,
     :metadata
   ]
   @schema Jido.Joi.struct(
@@ -28,6 +37,7 @@ defmodule Jido.Chat.Media do
               width: Jido.Joi.integer() |> Jido.Joi.min(0) |> Jido.Joi.nullable() |> Jido.Joi.optional(),
               height: Jido.Joi.integer() |> Jido.Joi.min(0) |> Jido.Joi.nullable() |> Jido.Joi.optional(),
               duration: Jido.Joi.number() |> Jido.Joi.min(0) |> Jido.Joi.nullable() |> Jido.Joi.optional(),
+              audio_role: Jido.Joi.enum(@audio_roles) |> Jido.Joi.nullable() |> Jido.Joi.optional(),
               metadata: Jido.Joi.map() |> Jido.Joi.default(%{})
             },
             coerce: true
@@ -51,6 +61,7 @@ defmodule Jido.Chat.Media do
     |> Jido.Chat.Value.without_marker()
     |> Jido.Chat.Value.normalize_keys(@fields)
     |> Jido.Chat.Value.normalize_enum(:kind, @kinds)
+    |> normalize_audio_role()
     |> normalize_source()
     |> then(&Jido.Chat.Schema.parse!(__MODULE__, @schema, &1))
   end
@@ -64,6 +75,19 @@ defmodule Jido.Chat.Media do
   @doc "Restores media from a portable map."
   @spec from_map(map()) :: t()
   def from_map(map) when is_map(map), do: new(map)
+
+  defp normalize_audio_role(%{kind: :audio} = attrs) do
+    role =
+      case Map.get(attrs, :audio_role) do
+        role when role in @audio_roles -> role
+        role when is_binary(role) -> Enum.find(@audio_roles, &(Atom.to_string(&1) == role))
+        _ -> nil
+      end
+
+    Map.put(attrs, :audio_role, role)
+  end
+
+  defp normalize_audio_role(attrs), do: Map.put(attrs, :audio_role, nil)
 
   defp normalize_source(attrs) do
     case attrs[:source] do
