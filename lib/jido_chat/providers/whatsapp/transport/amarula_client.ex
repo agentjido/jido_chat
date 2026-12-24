@@ -23,6 +23,27 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaClient do
 
   @identity_call_timeout 1_000
 
+  # Amarula errors returned before any WhatsApp I/O.
+  @not_attempted [:not_connected, :not_authenticated, :no_media_conn, :no_session]
+  @unsupported [
+    :not_supported,
+    :status_post_unsupported,
+    :newsletter_send_unsupported,
+    :broadcast_list_send_unsupported,
+    :bot_send_unsupported,
+    :not_media
+  ]
+  @invalid_input [
+    :invalid_media,
+    :unknown_type,
+    :no_participants,
+    :not_a_reply,
+    :member_tag_too_long,
+    :unsafe_direct_path,
+    :untrusted_media_url
+  ]
+  @timeouts [:timeout, :ack_timeout, :custodian_timeout]
+
   @impl true
   def media_reference(conn, media) do
     with {:ok, secret, profile} <- media_reference_identity(conn) do
@@ -362,55 +383,78 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaClient do
   end
 
   @impl true
-  def send_text(conn, jid, text, opts) do
-    Amarula.send_text(conn, jid, text, opts)
+  def send_text(conn, jid, text, opts), do: classified(:send_text, fn -> Amarula.send_text(conn, jid, text, opts) end)
+
+  @impl true
+  def send_media(conn, jid, media_type, data, opts),
+    do: classified(:send_media, fn -> Amarula.send_media(conn, jid, media_type, data, opts) end)
+
+  @impl true
+  def download_media(media), do: classified(:download_media, fn -> Amarula.download_media(media) end)
+
+  @impl true
+  def send_reaction(conn, message_ref, emoji),
+    do: classified(:send_reaction, fn -> Amarula.send_reaction(conn, message_ref, emoji) end)
+
+  @impl true
+  def send_edit(conn, message_ref, text),
+    do: classified(:send_edit, fn -> Amarula.send_edit(conn, message_ref, text) end)
+
+  @impl true
+  def send_revoke(conn, message_ref), do: classified(:send_revoke, fn -> Amarula.send_revoke(conn, message_ref) end)
+
+  @impl true
+  def send_chatstate(conn, jid, state),
+    do: classified(:send_chatstate, fn -> Amarula.send_chatstate(conn, jid, state) end)
+
+  @doc """
+  Maps an Amarula error to the shared Chat error classification.
+
+  Errors raised before any WhatsApp I/O become `{:not_attempted, reason}`.
+  Timeouts and lost connections after a send started become
+  `{:unknown, :timeout, %{}}` or `{:unknown, :provider_failure, %{}}`, since the
+  message may have been delivered. Media HTTP statuses map 401, 403, 404 and 410,
+  and 429 to `:unauthorized`, `:forbidden`, `:not_found` and `:rate_limited`.
+  Other provider rejections keep their atom as `{:rejected, reason}`; Jido Chat
+  reports codes outside its shared set as `provider_failure`.
+  """
+  @spec classify(term()) :: Jido.Chat.WhatsApp.Transport.error()
+  def classify(reason) when reason in @not_attempted, do: {:not_attempted, reason}
+  def classify(reason) when reason in @unsupported, do: {:not_attempted, :unsupported}
+  def classify(reason) when reason in @invalid_input, do: {:not_attempted, :invalid_request}
+  def classify(reason) when reason in @timeouts, do: {:unknown, :timeout, %{}}
+  def classify(:not_found), do: {:rejected, :not_found}
+  def classify({:http, status}) when status in [401, 403, 404, 410, 429], do: {:rejected, http_code(status)}
+  def classify({:http, _status}), do: {:unknown, :provider_failure, %{}}
+  def classify(reason) when is_atom(reason), do: {:rejected, reason}
+  def classify(_reason), do: {:unknown, :provider_failure, %{}}
+
+  defp http_code(401), do: :unauthorized
+  defp http_code(403), do: :forbidden
+  defp http_code(429), do: :rate_limited
+  defp http_code(_status), do: :not_found
+
+  # Error data can contain message content or keys, so it is never logged.
+  defp classified(operation, fun) do
+    case fun.() do
+      {:error, reason} -> failed(operation, classify(reason))
+      result -> result
+    end
   rescue
-    exception ->
-      Logger.warning("WhatsApp send_text failed. Error data was redacted.")
-      {:error, exception}
+    ArgumentError -> failed(operation, {:not_attempted, :invalid_request})
+    FunctionClauseError -> failed(operation, {:not_attempted, :invalid_request})
+    NimbleOptions.ValidationError -> failed(operation, {:not_attempted, :invalid_request})
+    _ -> failed(operation, {:unknown, :provider_failure, %{}})
   catch
-    kind, reason ->
-      Logger.warning("WhatsApp send_text failed. Error data was redacted.")
-      {:error, {kind, reason}}
+    :exit, {:timeout, _} -> failed(operation, {:unknown, :timeout, %{}})
+    :exit, {:noproc, _} -> failed(operation, {:not_attempted, :connection_not_running})
+    _, _ -> failed(operation, {:unknown, :provider_failure, %{}})
   end
 
-  @impl true
-  def send_media(conn, jid, media_type, data, opts) do
-    Amarula.send_media(conn, jid, media_type, data, opts)
-  rescue
-    exception ->
-      Logger.warning("WhatsApp send_media failed. Error data was redacted.")
-      {:error, exception}
-  catch
-    kind, reason ->
-      Logger.warning("WhatsApp send_media failed. Error data was redacted.")
-      {:error, {kind, reason}}
+  defp failed(operation, classified) do
+    Logger.warning("WhatsApp #{operation} failed. Error data was redacted.")
+    {:error, classified}
   end
-
-  @impl true
-  def download_media(media) do
-    Amarula.download_media(media)
-  rescue
-    exception ->
-      Logger.warning("WhatsApp download_media failed. Error data was redacted.")
-      {:error, exception}
-  catch
-    kind, reason ->
-      Logger.warning("WhatsApp download_media failed. Error data was redacted.")
-      {:error, {kind, reason}}
-  end
-
-  @impl true
-  def send_reaction(conn, message_ref, emoji), do: Amarula.send_reaction(conn, message_ref, emoji)
-
-  @impl true
-  def send_edit(conn, message_ref, text), do: Amarula.send_edit(conn, message_ref, text)
-
-  @impl true
-  def send_revoke(conn, message_ref), do: Amarula.send_revoke(conn, message_ref)
-
-  @impl true
-  def send_chatstate(conn, jid, state), do: Amarula.send_chatstate(conn, jid, state)
 
   @impl true
   def request_pairing_code(conn, phone, opts), do: Amarula.request_pairing_code(conn, phone, opts)

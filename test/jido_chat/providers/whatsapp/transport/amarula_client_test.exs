@@ -131,7 +131,7 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaClientTest do
   test "download_media/1 returns errors for invalid descriptors and malformed downloads" do
     media = %Amarula.Content.Media{kind: :image}
 
-    assert {:error, :invalid_media} = AmarulaClient.download_media(media)
+    assert {:error, {:not_attempted, :invalid_request}} = AmarulaClient.download_media(media)
 
     mock_download("short")
 
@@ -141,7 +141,7 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaClientTest do
       media_key: String.duplicate("k", 32)
     }
 
-    assert {:error, :bad_mac} = AmarulaClient.download_media(malformed)
+    assert {:error, {:rejected, :bad_mac}} = AmarulaClient.download_media(malformed)
   end
 
   test "opaque references fetch and decrypt through the real transport using the selected profile" do

@@ -364,10 +364,10 @@ defmodule Jido.Chat.WhatsApp.TransportPairingCoverageTest do
     test "invalid send options are logged without message content" do
       log =
         capture_log(fn ->
-          assert {:error, %NimbleOptions.ValidationError{}} =
+          assert {:error, {:not_attempted, :invalid_request}} =
                    AmarulaClient.send_text(self(), "15550001111@s.whatsapp.net", @secret, unsupported: true)
 
-          assert {:error, %FunctionClauseError{}} =
+          assert {:error, {:not_attempted, :invalid_request}} =
                    AmarulaClient.send_media(self(), "15550001111@s.whatsapp.net", :unsupported, @secret, [])
         end)
 
@@ -379,7 +379,7 @@ defmodule Jido.Chat.WhatsApp.TransportPairingCoverageTest do
     test "invalid media descriptors are logged and returned as errors" do
       log =
         capture_log(fn ->
-          assert {:error, %FunctionClauseError{}} = AmarulaClient.download_media(:not_media)
+          assert {:error, {:not_attempted, :invalid_request}} = AmarulaClient.download_media(:not_media)
         end)
 
       assert log =~ "WhatsApp download_media failed. Error data was redacted."
@@ -406,7 +406,8 @@ defmodule Jido.Chat.WhatsApp.TransportPairingCoverageTest do
 
       log =
         capture_log(fn ->
-          assert {:error, {:exit, :download_unavailable}} = AmarulaClient.download_media(media)
+          # The download may have reached WhatsApp, so the outcome is unknown.
+          assert {:error, {:unknown, :provider_failure, %{}}} = AmarulaClient.download_media(media)
         end)
 
       assert log =~ "WhatsApp download_media failed. Error data was redacted."

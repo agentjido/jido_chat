@@ -24,6 +24,22 @@ defmodule Jido.Chat.WhatsApp.Transport do
   specification, and `:sync_history` / `:sync_full_history` booleans. See
   the WhatsApp provider guide for lifecycle and custom storage semantics.
 
+  ## Errors
+
+  Send, edit, revoke, reaction, chat state, and download callbacks return the
+  shared Chat classification (see `t:error/0`) so callers can tell a safe retry
+  from a possible duplicate send:
+
+    * `{:not_attempted, reason}` - nothing reached WhatsApp, such as no running
+      connection, an unsupported destination, or invalid input.
+    * `{:rejected, code}` - WhatsApp refused the request, such as `:not_found`,
+      `:unauthorized`, `:forbidden` or `:rate_limited`.
+    * `{:unknown, code, hints}` - the request may have been delivered, such as a
+      timeout after the send started.
+
+  `Jido.Chat.WhatsApp.Transport.AmarulaClient.classify/1` maps Amarula errors.
+  An unclassified error is reported as `provider_failure` with an unknown outcome.
+
   Optional `connection_processes/1` returns the processes defining a connection's
   lifetime. Their loss terminates the listener so its host can restart it. Include
   shared runtime generations and connection owners, not protocol children that
@@ -31,7 +47,13 @@ defmodule Jido.Chat.WhatsApp.Transport do
   """
 
   @type conn :: GenServer.server()
-  @type send_result :: {:ok, String.t()} | {:error, term()}
+  @typedoc "A classified provider error."
+  @type error ::
+          {:not_attempted, term()}
+          | {:rejected, atom()}
+          | {:rejected, atom(), map()}
+          | {:unknown, atom(), map()}
+  @type send_result :: {:ok, String.t()} | {:error, error() | term()}
   @type message_ref :: {String.t(), String.t(), boolean()}
 
   @doc "Classifies transport recovery after an error; never returns raw provider data."
