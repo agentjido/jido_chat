@@ -228,6 +228,15 @@ HTTP retries belong to the host. A rate limit rejection returns a failure
 Signal with `retry_after_ms`. Do not repeat an operation with an unknown outcome
 without a host policy for duplicate side effects.
 
+| Provider result | Code | Outcome |
+| --- | --- | --- |
+| HTTP 401, 403, 404 | `unauthorized`, `forbidden`, `not_found` | `rejected` |
+| HTTP 429 | `rate_limited` with `retry_after_ms` | `rejected` |
+| Other HTTP 4xx | `provider_failure` | `rejected` |
+| HTTP 5xx or another transport failure | `provider_failure` | `unknown` |
+| Request timeout | `timeout` | `unknown`: Discord may have received the request |
+| Connection refused, DNS failure, unreachable host | `provider_failure` | `not_attempted` |
+
 ## Validation
 
 Use the current local Chat and Jido V3 code:

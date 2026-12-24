@@ -62,10 +62,23 @@ defmodule Jido.Chat.Discord.Transport.REST do
               %{}
           end
 
-        if status < 500, do: {:error, {:rejected, category, hints}}, else: {:error, :provider_failure}
+        # A 5xx may follow a completed write, so its outcome is unknown.
+        if status < 500, do: {:error, {:rejected, category, hints}}, else: {:error, {:unknown, :provider_failure, %{}}}
 
-      {:error, _} ->
-        {:error, :transport_failure}
+      {:error, reason} ->
+        transport_error(reason)
     end
   end
+
+  @unreached [:econnrefused, :nxdomain, :ehostunreach, :enetunreach]
+
+  @doc false
+  @spec transport_error(term()) :: {:error, {:not_attempted, atom()} | {:unknown, atom(), map()}}
+  def transport_error(%{__struct__: _, reason: :timeout}), do: {:error, {:unknown, :timeout, %{}}}
+
+  # The connection never opened, so Discord did not receive the request.
+  def transport_error(%{__struct__: _, reason: reason}) when reason in @unreached,
+    do: {:error, {:not_attempted, reason}}
+
+  def transport_error(_), do: {:error, {:unknown, :provider_failure, %{}}}
 end

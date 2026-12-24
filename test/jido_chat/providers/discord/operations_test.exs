@@ -254,6 +254,21 @@ defmodule Jido.Chat.Discord.OperationsTest do
     assert {:error, _} = Jido.Chat.download_file(client(), ref)
   end
 
+  test "a CDN download timeout keeps the timeout code and an unknown outcome" do
+    c =
+      client(fn _, _, _, _ -> {:ok, %{"attachments" => [%{"id" => "9", "url" => "https://cdn.discordapp.com/f"}]}} end)
+
+    ref = %{"client_id" => c.id, "kind" => "media", "id" => "discord://attachment/202/101/9"}
+    adapter = fn req -> {req, %Req.TransportError{reason: :timeout}} end
+
+    assert {:error, %Jido.Chat.Error{code: :timeout, signal: failed}} =
+             Jido.Chat.download_file(c, ref,
+               options: [adapter: Jido.Chat.Discord.TestHTTP, finch_private: [discord_test_handler: adapter]]
+             )
+
+    assert failed.data["outcome"] == "unknown"
+  end
+
   defp observed(response) do
     test = self()
 

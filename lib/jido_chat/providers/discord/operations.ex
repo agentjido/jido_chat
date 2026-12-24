@@ -227,6 +227,7 @@ defmodule Jido.Chat.Discord.Operations do
                Keyword.take(opts, [:adapter, :plug, :finch_private])
            ) do
         {:ok, %{status: 200, body: bytes}} when is_binary(bytes) -> {:ok, bytes}
+        {:error, reason} -> REST.transport_error(reason)
         _ -> {:error, :download_failed}
       end
     else
