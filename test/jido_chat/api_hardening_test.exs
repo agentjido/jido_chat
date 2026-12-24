@@ -183,10 +183,12 @@ defmodule Jido.Chat.APIHardeningTest do
 
   test "execution deadlines return a safe failure and do not retry" do
     assert {:error, %Chat.Error{code: :timeout, signal: failed}} =
-             Chat.send_text(client(), "room", "Hello", timeout: 100, options: [wait: 500])
+             Chat.send_text(client(), "room", "Hello", timeout: 1_000, options: [wait: 5_000])
 
+    # The deadline leaves a loaded runner time to reach the adapter, which then
+    # blocks past it.
     assert failed.data["outcome"] == "unknown"
-    assert_receive {:invoked, _, [wait: 500]}
+    assert_receive {:invoked, _, [wait: 5_000]}
     refute_receive {:invoked, _, _}
     assert {:ok, _} = Chat.execute(client(), request(), timeout: :infinity)
     assert_receive {:invoked, _, []}
