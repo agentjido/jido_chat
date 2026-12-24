@@ -38,6 +38,9 @@ defmodule Jido.Chat.Slack do
       Jido.Chat.Signal.ModalClosed,
       Jido.Chat.Signal.OptionsRequested,
       Jido.Chat.Signal.SlashCommandReceived,
+      Jido.Chat.Signal.AssistantThreadStarted,
+      Jido.Chat.Signal.AssistantContextChanged,
+      Jido.Chat.Signal.MembershipChanged,
       Jido.Chat.Signal.NormalizationFailed
     ]
   end

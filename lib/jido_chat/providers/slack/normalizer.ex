@@ -184,6 +184,49 @@ defmodule Jido.Chat.Slack.Normalizer do
     })
   end
 
+  defp map_item(c, kind, payload, item_id) when kind in ["member_joined_channel", "member_left_channel"] do
+    joined = kind == "member_joined_channel"
+    participant_id = identifier(field(payload, "user"))
+    status = if joined, do: "member", else: "left"
+
+    fact(
+      c,
+      Signal.MembershipChanged,
+      item_id,
+      %{
+        "room_id" => room(payload),
+        "participant_id" => participant_id,
+        "actor_id" => if(joined, do: present(field(payload, "inviter"))),
+        "bot_self" => self_id?(c.client, participant_id),
+        "transition" => if(joined, do: "joined", else: "left"),
+        "evidence" => if(joined, do: "explicit_join", else: "explicit_leave"),
+        "current" => %{"status" => status, "is_member" => joined}
+      },
+      %{"previous" => nil}
+    )
+  end
+
+  defp map_item(c, kind, payload, item_id)
+       when kind in ["assistant_thread_started", "assistant_thread_context_changed"] do
+    thread = field(payload, "assistant_thread") || %{}
+    context = field(thread, "context") || %{}
+
+    definition =
+      if kind == "assistant_thread_started", do: Signal.AssistantThreadStarted, else: Signal.AssistantContextChanged
+
+    fact(c, definition, item_id, %{
+      "room_id" => identifier(field(thread, "channel_id")),
+      "thread_id" => identifier(field(thread, "thread_ts")),
+      "actor_id" => identifier(field(thread, "user_id")),
+      "context" =>
+        compact(%{
+          "channel_id" => present(field(context, "channel_id")),
+          "team_id" => present(field(context, "team_id")),
+          "enterprise_id" => present(field(context, "enterprise_id"))
+        })
+    })
+  end
+
   defp map_item(_, _, _, _), do: {:error, :unsupported}
 
   defp map_message_received(c, payload, item_id) do
@@ -230,7 +273,8 @@ defmodule Jido.Chat.Slack.Normalizer do
     })
   end
 
-  defp fact(context, definition, item_id, data) do
+  # `required` holds keys whose nil value the fact schema requires, so compact/1 must keep them.
+  defp fact(context, definition, item_id, data, required \\ %{}) do
     room_id = data["room_id"]
 
     subject =
@@ -239,6 +283,7 @@ defmodule Jido.Chat.Slack.Normalizer do
     data =
       data
       |> compact()
+      |> Map.merge(required)
       |> Map.merge(%{"item_id" => item_id, "delivery_id" => context.delivery_id})
 
     Signal.Policy.new(definition, data,
@@ -366,6 +411,9 @@ defmodule Jido.Chat.Slack.Normalizer do
   end
 
   defp mentions(_), do: []
+
+  defp self_id?(_client, nil), do: false
+  defp self_id?(client, id), do: id in [client.config[:bot_user_id], client.config[:bot_id]]
 
   defp mentioned?(client, text),
     do: Enum.any?(mentions(text), &(&1 in [client.config[:bot_user_id], client.config[:bot_id]]))

@@ -52,6 +52,84 @@ defmodule Jido.Chat.Slack.NormalizerTest do
     refute Jason.encode!(Jido.Signal.Codec.to_map(signal)) =~ "xoxb-private"
   end
 
+  test "membership events map to membership facts with the bot's own identity" do
+    joined = event("member_joined_channel", %{"user" => "UBOT", "inviter" => "U2"}) |> Map.put("event_id", "EvJ")
+    left = event("member_left_channel", %{"user" => "U3"}) |> Map.put("event_id", "EvL")
+
+    assert {:ok, delivery} = Jido.Chat.normalize(client(), [joined, left])
+    assert [join, leave] = delivery.signals
+    assert join.type == "jido.chat.membership.changed"
+    assert join.subject == Jido.Chat.Signal.Identity.conversation_subject("slack-normalizer", "C1")
+
+    assert Map.drop(join.data, ["item_id", "delivery_id"]) == %{
+             "room_id" => "C1",
+             "participant_id" => "UBOT",
+             "actor_id" => "U2",
+             "bot_self" => true,
+             "transition" => "joined",
+             "evidence" => "explicit_join",
+             "previous" => nil,
+             "current" => %{"status" => "member", "is_member" => true}
+           }
+
+    assert Map.drop(leave.data, ["item_id", "delivery_id"]) == %{
+             "room_id" => "C1",
+             "participant_id" => "U3",
+             "bot_self" => false,
+             "transition" => "left",
+             "evidence" => "explicit_leave",
+             "previous" => nil,
+             "current" => %{"status" => "left", "is_member" => false}
+           }
+
+    no_bot = Jido.Chat.Client.new!(Adapter, id: "slack-no-bot", credentials: %{})
+    assert {:ok, %{signals: [fact]}} = Jido.Chat.normalize(no_bot, left)
+    refute fact.data["bot_self"]
+  end
+
+  test "assistant thread events map to assistant facts" do
+    thread = %{
+      "user_id" => "U1",
+      "channel_id" => "D1",
+      "thread_ts" => "1700000000.000010",
+      "context" => %{"channel_id" => "C9", "team_id" => "T1", "enterprise_id" => nil, "private" => "x"}
+    }
+
+    started = event("assistant_thread_started", %{"assistant_thread" => thread}) |> Map.put("event_id", "EvA")
+
+    changed =
+      event("assistant_thread_context_changed", %{"assistant_thread" => Map.put(thread, "context", %{})})
+      |> Map.put("event_id", "EvB")
+
+    assert {:ok, delivery} = Jido.Chat.normalize(client(), [started, changed])
+    assert [start, change] = delivery.signals
+    assert start.type == "jido.chat.assistant.thread_started"
+    assert change.type == "jido.chat.assistant.context_changed"
+    assert start.subject == Jido.Chat.Signal.Identity.conversation_subject("slack-normalizer", "D1")
+
+    assert Map.drop(start.data, ["item_id", "delivery_id"]) == %{
+             "room_id" => "D1",
+             "thread_id" => "1700000000.000010",
+             "actor_id" => "U1",
+             "context" => %{"channel_id" => "C9", "team_id" => "T1"}
+           }
+
+    assert change.data["context"] == %{}
+
+    malformed = event("assistant_thread_started", %{"assistant_thread" => Map.delete(thread, "thread_ts")})
+    assert {:ok, %{signals: [failure]}} = Jido.Chat.normalize(client(), malformed)
+    assert failure.type == "jido.chat.normalization.failed"
+    assert failure.data["provider_kind"] == "assistant_thread_started"
+  end
+
+  test "the Socket Mode Source admits assistant and membership facts" do
+    types = Jido.Chat.Slack.Source.signal_types()
+
+    for type <- ~w(jido.chat.assistant.thread_started jido.chat.assistant.context_changed jido.chat.membership.changed) do
+      assert type in types
+    end
+  end
+
   test "message updates, deletes, and reactions map to core facts" do
     inputs = [
       event("message", %{
