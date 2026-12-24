@@ -65,6 +65,18 @@ defmodule Jido.Chat.WhatsApp do
   @spec source() :: module()
   def source, do: Source
 
+  @doc "Returns native WhatsApp Actions. WhatsApp has none; core Actions are in `Jido.Chat.actions/0`."
+  @spec actions() :: [module()]
+  def actions, do: []
+
+  @doc "Returns native WhatsApp request, completion, and failure definitions. WhatsApp has none."
+  @spec signal_definitions() :: [module()]
+  def signal_definitions, do: []
+
+  @doc "Builds a catalog with the core Chat definitions."
+  @spec catalog() :: Jido.Signal.Catalog.t()
+  def catalog, do: Jido.Signal.Catalog.new!(Jido.Chat.signal_definitions() ++ signal_definitions())
+
   @doc "Returns the incoming fact definitions."
   @spec event_definitions() :: [module()]
   def event_definitions do

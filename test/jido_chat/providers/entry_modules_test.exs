@@ -1,9 +1,16 @@
 defmodule Jido.Chat.Providers.EntryModulesTest do
   use ExUnit.Case, async: true
 
-  # GitHub, Teams, and WhatsApp join this list once their entry modules expose
-  # the same discovery functions.
-  @entries [Jido.Chat.Discord, Jido.Chat.Signal, Jido.Chat.Slack, Jido.Chat.Telegram, Jido.Chat.X]
+  @entries [
+    Jido.Chat.Discord,
+    Jido.Chat.GitHub,
+    Jido.Chat.Signal,
+    Jido.Chat.Slack,
+    Jido.Chat.Teams,
+    Jido.Chat.Telegram,
+    Jido.Chat.WhatsApp,
+    Jido.Chat.X
+  ]
 
   for entry <- @entries do
     test "#{inspect(entry)} exposes the shared discovery functions" do

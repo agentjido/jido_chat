@@ -62,6 +62,18 @@ defmodule Jido.Chat.Teams do
   @spec operations() :: []
   def operations, do: []
 
+  @doc "Returns native Teams Actions. Teams has none; core Actions are in `Jido.Chat.actions/0`."
+  @spec actions() :: [module()]
+  def actions, do: []
+
+  @doc "Returns native Teams request, completion, and failure definitions. Teams has none."
+  @spec signal_definitions() :: [module()]
+  def signal_definitions, do: []
+
+  @doc "Builds a catalog with the core Chat definitions."
+  @spec catalog() :: Jido.Signal.Catalog.t()
+  def catalog, do: Jido.Signal.Catalog.new!(Jido.Chat.signal_definitions() ++ signal_definitions())
+
   @doc "Returns the incoming facts normalized by Teams."
   @spec event_definitions() :: [module()]
   def event_definitions do

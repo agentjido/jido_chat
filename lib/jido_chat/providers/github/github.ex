@@ -26,6 +26,10 @@ defmodule Jido.Chat.GitHub do
   @spec adapter() :: module()
   def adapter, do: Adapter
 
+  @doc "Returns the webhook helper module."
+  @spec webhook() :: module()
+  def webhook, do: Jido.Chat.GitHub.Webhook
+
   @doc "Returns the native GitHub Actions."
   @spec actions() :: [module()]
   def actions, do: Enum.map(Adapter.operation_definitions(), & &1.action)
