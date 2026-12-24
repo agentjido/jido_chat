@@ -8,7 +8,11 @@ defmodule Jido.Chat.Slack.Operations do
   @doc false
   @spec invoke(atom(), Client.t(), Jido.Signal.t(), keyword()) :: {:ok, map()} | {:error, term()}
   def invoke(:load_options, %Client{adapter: Adapter} = client, request, opts) do
-    call(:load_options, client, nil, request.data, Keyword.merge(client.config, opts))
+    opts = Keyword.merge(client.config, opts)
+
+    with :ok <- validate_options(opts) do
+      call(:load_options, client, nil, request.data, opts)
+    end
   end
 
   def invoke(
@@ -20,7 +24,8 @@ defmodule Jido.Chat.Slack.Operations do
       when is_binary(token) and token != "" do
     opts = Keyword.merge(client.config, opts)
 
-    with :ok <- check_transport(client.transport, opts) do
+    with :ok <- validate_options(opts),
+         :ok <- check_transport(client.transport, opts) do
       operation |> call(client, token, request.data, opts) |> classify()
     end
   end
@@ -41,6 +46,26 @@ defmodule Jido.Chat.Slack.Operations do
   end
 
   defp classify(result), do: result
+
+  # Slack Web API options keep the keyword shape shared by every provider. Each known
+  # key is type-checked before I/O, as the standalone adapter's option structs did.
+  @boolean_options [:mrkdwn, :reply_broadcast, :unfurl_links, :unfurl_media, :inclusive, :include_num_members]
+  @string_options [:username, :icon_emoji, :icon_url, :base_url, :trigger_id, :thread_ts, :cursor]
+  @block_options [:blocks, :attachments]
+  @integer_options [:limit, :max_pages, :page_size]
+
+  defp validate_options(opts) do
+    case Enum.find(opts, fn {key, value} -> not is_nil(value) and not valid_option?(key, value) end) do
+      nil -> :ok
+      {key, _} -> {:error, {:not_attempted, {:invalid_option, key}}}
+    end
+  end
+
+  defp valid_option?(key, value) when key in @boolean_options, do: is_boolean(value)
+  defp valid_option?(key, value) when key in @string_options, do: is_binary(value) and value != ""
+  defp valid_option?(key, value) when key in @block_options, do: is_list(value) or is_binary(value)
+  defp valid_option?(key, value) when key in @integer_options, do: is_integer(value) and value > 0
+  defp valid_option?(_key, _value), do: true
 
   defp check_transport(ReqClient, opts), do: Dependencies.req(Keyword.get(opts, :req, Req))
   defp check_transport(_custom, _opts), do: :ok
