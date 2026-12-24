@@ -74,7 +74,7 @@ defmodule Jido.Chat.Signal.Operations do
           "text" => text,
           "status" => "sent"
         }
-        |> optional("reply_to_id", data["reply_to_id"])
+        |> optional("reply_to_id", if(quoted?(room_id, data["reply_to_id"], opts), do: data["reply_to_id"]))
 
       case Zoi.parse(Signal.Schemas.result(:message), result) do
         {:ok, checked} -> {:ok, checked}
@@ -82,6 +82,15 @@ defmodule Jido.Chat.Signal.Operations do
       end
     end
   end
+
+  # Both transports drop the quote for a group target without an explicit
+  # author, so echo reply_to_id only when a quote was sent.
+  defp quoted?(_room_id, reply_to_id, _opts) when reply_to_id in [nil, ""], do: false
+
+  defp quoted?("group:" <> _, _reply_to_id, opts),
+    do: Enum.any?([opts[:quote_author], opts[:reply_author]], &(&1 not in [nil, ""]))
+
+  defp quoted?(_room_id, _reply_to_id, _opts), do: true
 
   defp attachment(%{"content_base64" => content, "filename" => filename}) do
     value = %{data: content, filename: filename}

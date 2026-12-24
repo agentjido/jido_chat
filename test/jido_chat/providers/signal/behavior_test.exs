@@ -48,16 +48,29 @@ defmodule Jido.Chat.Signal.BehaviorTest do
              Jido.Chat.send_text(client, "group:group-1", "reply", reply_to_id: "1775999999")
 
     assert sent.data["result"]["id"] == "7"
+    # The quote was dropped, so the result does not claim a reply.
+    refute Map.has_key?(sent.data["result"], "reply_to_id")
     assert_received {:rpc, params}
     assert params["groupId"] == "group-1"
     refute Map.has_key?(params, "quoteAuthor")
 
-    assert {:ok, _} =
+    assert {:ok, sent} =
              Jido.Chat.send_text(client, "+15555550100", "reply", reply_to_id: "1775999999")
 
+    assert sent.data["result"]["reply_to_id"] == "1775999999"
     assert_received {:rpc, params}
     assert params["quoteAuthor"] == "+15555550100"
     assert params["quoteTimestamp"] == "1775999999"
+
+    # An explicit quote author lets a group reply carry its quote.
+    client = %{client | config: Keyword.put(client.config, :quote_author, "+15555550102")}
+
+    assert {:ok, sent} =
+             Jido.Chat.send_text(client, "group:group-1", "reply", reply_to_id: "1775999999")
+
+    assert sent.data["result"]["reply_to_id"] == "1775999999"
+    assert_received {:rpc, params}
+    assert params["quoteAuthor"] == "+15555550102"
   end
 
   @tag requirement: "the Sensor polls the Signal Source"
