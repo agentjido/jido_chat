@@ -264,6 +264,7 @@ defmodule Jido.Chat.Discord.NormalizerTest do
 
     assert {:ok, %{signals: []}} = Jido.Chat.normalize(client(), [])
     assert {:error, _} = Jido.Chat.normalize(client(), List.duplicate(nil, 21))
+    assert {:error, %{code: :invalid_delivery}} = Jido.Chat.normalize(client(), [message() | :improper])
   end
 
   test "one malformed item does not discard a valid item" do

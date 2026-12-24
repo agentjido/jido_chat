@@ -4,6 +4,11 @@ defmodule Jido.Chat.Discord.SourceTest do
   import Jido.Chat.Discord.Fixtures
   alias Jido.Chat.Discord.{GatewayWorker, Source, TestGateway}
 
+  defmodule RaisingGateway do
+    @moduledoc false
+    def open(_url, _opts), do: raise("gateway open failed")
+  end
+
   defp start_source(extra \\ []) do
     c =
       client(fn _, :get, "/gateway/bot", nil -> {:ok, %{"url" => "wss://gateway.example"}} end,
@@ -171,6 +176,25 @@ defmodule Jido.Chat.Discord.SourceTest do
              log: :redacted,
              dictionary: :redacted
            }
+
+    assert %{reason: :gateway_failure} = GatewayWorker.format_status(%{reason: {:bad_frame, "private"}})
+    assert %{reason: :input_rejected} = GatewayWorker.format_status(%{reason: :input_rejected})
+    assert %{reason: {:gateway_closed, 4004}} = GatewayWorker.format_status(%{reason: {:gateway_closed, 4004}})
+  end
+
+  test "a raising Gateway open and a Sensor exit stop the worker" do
+    Process.flag(:trap_exit, true)
+    c = client(fn _, _, _, _ -> {:ok, %{"url" => "wss://example"}} end)
+
+    {:ok, worker} = Source.start_link(c, self(), gateway: __MODULE__.RaisingGateway)
+    assert_receive {:EXIT, ^worker, :gateway_failure}
+
+    sensor = spawn(fn -> receive(do: (:stop -> :ok)) end)
+    {:ok, worker} = Source.start_link(c, sensor, gateway: TestGateway, test_pid: self())
+    assert_receive {:gateway_open, ^worker, con, _}
+    send(worker, {:EXIT, sensor, :sensor_crashed})
+    assert_receive {:EXIT, ^worker, :sensor_crashed}
+    assert_receive {:gateway_closed, ^con}
   end
 
   test "network errors, disconnects, and malformed JSON reconnect" do

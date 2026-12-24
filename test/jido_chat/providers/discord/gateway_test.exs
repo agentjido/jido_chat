@@ -26,6 +26,26 @@ defmodule Jido.Chat.Discord.GatewayTest do
     assert :ok = Gateway.terminate(:normal, state)
   end
 
+  test "the process API requests the upgrade, rejects early frames, and closes once" do
+    {state, peer} = connection("wss://localhost/gateway")
+    pid = :proc_lib.spawn(fn -> :gen_server.enter_loop(Gateway, [], state) end)
+    ref = Process.monitor(pid)
+
+    request_ref = Gateway.upgrade(pid)
+    assert is_reference(request_ref)
+    assert {:ok, request} = :gen_tcp.recv(peer, 0, 1_000)
+    assert request =~ "GET /gateway?encoding=json&v=10 HTTP/1.1"
+
+    assert {:error, :unknown_stream} = Gateway.send_frame(pid, make_ref(), %{"op" => 1})
+    assert {:error, :not_upgraded} = Gateway.send_frame(pid, request_ref, %{"op" => 1})
+    assert_receive {:gateway_error, ^pid, :not_upgraded}
+
+    assert :ok = Gateway.close(pid)
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
+    assert {:error, :closed} = :gen_tcp.recv(peer, 0, 1_000)
+    assert :ok = Gateway.close(pid)
+  end
+
   test "upgrade preserves query options and replays a coalesced first Gateway event" do
     {state, peer} = connection("wss://localhost/gateway?compress=zlib-stream")
     {state, key} = request_upgrade(state, peer)
