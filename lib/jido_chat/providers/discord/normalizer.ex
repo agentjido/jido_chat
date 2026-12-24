@@ -67,6 +67,7 @@ defmodule Jido.Chat.Discord.Normalizer do
         |> Map.put("message_id", message["id"])
         |> Map.put("text", message["text"] || "")
         |> Map.put("sender", actor(c.client, field(p, "author")))
+        |> Map.put("reply_context", reply_context(c.client, p, message["reply_to_id"]))
         |> Map.put("mentions", Enum.map(field(p, "mentions") || [], &id(&1, "id")))
         |> Map.put("mentioned", Enum.any?(field(p, "mentions") || [], &(id(&1, "id") == bot_id(c.client))))
         |> Map.put(
@@ -226,12 +227,36 @@ defmodule Jido.Chat.Discord.Normalizer do
        do: id(reference, "message_id")
   end
 
+  # Trust the referenced message only when it is the reply target in the same place.
+  defp reply_context(_client, _p, nil), do: nil
+
+  defp reply_context(client, p, reply_to_id) do
+    referenced = field(p, "referenced_message")
+
+    if is_map(referenced) and id(referenced, "id") == reply_to_id and same_place?(referenced, p) and
+         same_place?(referenced, field(p, "message_reference")) do
+      author = field(referenced, "author")
+      referenced = Map.put_new(referenced, "channel_id", id(p, "channel_id"))
+
+      compact(%{
+        "message_id" => reply_to_id,
+        "text" => field(referenced, "content"),
+        "sender" => if(id(author, "id"), do: actor(client, author)),
+        "media" => if(field(referenced, "attachments") not in [nil, []], do: media(client, referenced))
+      })
+    end
+  end
+
   defp same_place?(left, right), do: same_id?(left, right, "channel_id") and same_id?(left, right, "guild_id")
 
   defp same_id?(left, right, key),
     do: is_nil(id(left, key)) or is_nil(id(right, key)) or id(left, key) == id(right, key)
 
+  # Flag 8_192 is IS_VOICE_MESSAGE; any other audio attachment is an uploaded file.
   defp media(client, p) do
+    flags = field(p, "flags")
+    audio_role = if is_integer(flags) and Bitwise.band(flags, 8_192) != 0, do: "voice_note", else: "audio_file"
+
     Enum.map(field(p, "attachments") || [], fn a ->
       true = is_binary(id(a, "id"))
       type = field(a, "content_type")
@@ -250,6 +275,7 @@ defmodule Jido.Chat.Discord.Normalizer do
         "width" => field(a, "width"),
         "height" => field(a, "height"),
         "media_type" => type,
+        "audio_role" => if(kind == "audio", do: audio_role),
         "resource_ref" => %{
           "client_id" => client.id,
           "kind" => "media",

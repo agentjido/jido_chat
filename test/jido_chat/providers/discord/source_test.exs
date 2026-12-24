@@ -77,6 +77,24 @@ defmodule Jido.Chat.Discord.SourceTest do
     assert_receive {:gateway_closed, ^con}
   end
 
+  test "a Gateway reply reaches the Sensor with its reply context" do
+    {_sensor, worker, con, _c} = start_source()
+
+    d =
+      message(%{
+        "type" => 19,
+        "message_reference" => %{"message_id" => "12", "channel_id" => "202"},
+        "referenced_message" => %{"id" => "12", "channel_id" => "202", "content" => "Continue?"}
+      })
+
+    packet(worker, con, %{"op" => 0, "t" => "MESSAGE_CREATE", "s" => 2, "d" => d})
+
+    assert_receive {:signal,
+                    %Jido.Signal{
+                      data: %{"reply_to_id" => "12", "reply_context" => %{"message_id" => "12", "text" => "Continue?"}}
+                    }}
+  end
+
   test "heartbeats, server requests and missing ACK trigger session resume" do
     {_, worker, con, _} = start_source()
     packet(worker, con, %{"op" => 11})
