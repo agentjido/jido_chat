@@ -1,5 +1,33 @@
 defmodule Jido.Chat.Discord do
-  @moduledoc "Discord Client, native Actions, and a host-owned Gateway Source."
+  @moduledoc """
+  Discord Client, native Actions, and a host-owned Gateway Source.
+
+  Client credentials:
+
+    * `:token` - the bot token. Required for every operation and the Source.
+    * `:public_key` - the application's hex-encoded Ed25519 public key, used by
+      `Jido.Chat.Discord.Webhook` to verify HTTP interactions.
+
+  Client config (per-call options are merged over it):
+
+    * `:bot_id` - the application ID. Interaction responses, PostEphemeral, and
+      OpenModal require it; the Source sets it from Gateway READY.
+    * `:timeout` - HTTP receive timeout in milliseconds, default `15_000`.
+
+  Private execution options:
+
+    * `:interaction` - a `Jido.Chat.Discord.Interaction` for RespondInteraction,
+      PostEphemeral, and OpenModal.
+
+  Source options, in the Sensor's `options` list:
+
+    * `:intents` - Gateway intents, default `46593`.
+    * `:interaction_sink` - `{module, function, extra_args}` that receives each
+      private `Jido.Chat.Discord.Interaction` first.
+    * `:push_timeout`, `:connect_timeout`, `:reconnect_delay` - milliseconds for
+      Sensor admission (default `5_000`), Gateway HELLO (default `15_000`), and a
+      fixed reconnect delay (default: exponential backoff up to 30 seconds).
+  """
 
   alias Jido.Chat.Discord.Adapter
   alias Jido.Chat.Operations.Definition, as: Operation

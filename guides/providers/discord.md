@@ -9,15 +9,21 @@ Build a Client, then execute Chat Actions with request Signals. Client construct
 starts no connection. HTTP calls use the token in that Client. The host starts
 and stops each receive process.
 
+Before the first call, create an application in the Discord developer portal,
+add a bot, copy its token into `DISCORD_BOT_TOKEN`, and invite the bot to a
+server with permission to view the channel and send messages.
+
 ```elixir
 client = Jido.Chat.Client.new!(Jido.Chat.Discord.Adapter,
   id: "discord/test",
   credentials: %{token: System.fetch_env!("DISCORD_BOT_TOKEN")}
 )
 
-{:ok, completed} = Jido.Chat.send_text(client,
-  System.fetch_env!("DISCORD_TEST_CHANNEL_ID"), "Hello from Jido")
-message_id = completed.data["result"]["id"]
+case Jido.Chat.send_text(client, System.fetch_env!("DISCORD_TEST_CHANNEL_ID"), "Hello from Jido") do
+  {:ok, completed} -> completed.data["result"]["id"]
+  {:error, %Jido.Chat.Error{code: :rate_limited, signal: failed}} -> failed.data["retry_after_ms"]
+  {:error, error} -> error
+end
 ```
 
 ## Agent connection
@@ -43,7 +49,9 @@ facts. A reply Action builds a `Jido.Chat.Signal.SendMessage` with
 `context.chat.client_id`, the incoming room, and a new request ID. It emits that
 command. Route `"jido.chat.command.*"` to `Jido.Chat.Plugin.Execute` with
 `emits: []`. Route completion and failure Signals to host Actions as needed.
-The host reply Action must filter bot messages to prevent reply loops.
+The host reply Action must filter bot messages to prevent reply loops. See
+`test/support/providers/discord/live_agent.ex` for the Agent, reply Action, and
+routes that the live receive test uses.
 
 ## Explicit receive process
 
@@ -55,9 +63,13 @@ For a host without the Chat Plugin:
   source: Jido.Chat.Discord.Source,
   emit: "jido.chat.message.received",
   rooms: [System.fetch_env!("DISCORD_TEST_CHANNEL_ID")],
-  dispatch: {:pid, target: self()}
+  dispatch: {:pid, target: self()},
+  options: [intents: 46593]
 )
 ```
+
+Source options such as `intents` and `interaction_sink` go in the Sensor's
+`options` list.
 
 The Source starts one linked Mint WebSocket worker. It returns before it sends
 input to the Sensor. It uses Gateway v10 JSON, heartbeats, ACK checks, session
@@ -65,8 +77,9 @@ resume, and bounded reconnect delay. It closes the socket when it stops.
 It starts no Nostrum application and uses no application-wide bot token.
 
 Default Gateway intents are `46593`: guilds, guild messages and reactions,
-direct messages and reactions, and message content. The bot must have Message
-Content permission in the Discord developer portal. Select other intents with
+direct messages and reactions, and message content. Message Content is a
+privileged intent: enable it on the bot's page in the Discord developer portal,
+or the Gateway rejects the connection. Select other intents with
 `source Jido.Chat.Discord.Source, emit: "jido.chat.**", options: [intents: value]`.
 This Source uses one shard. Bots that require sharding need a different source.
 
@@ -93,7 +106,8 @@ Gateway protocol reference: [Discord Gateway documentation](https://docs.discord
 `Jido.Chat.Discord.operations/0` returns request/Action pairs.
 `signal_definitions/0` returns their request, completion, and failure definitions.
 `event_definitions/0` lists incoming facts. A Client catalog includes these and
-all core Chat definitions.
+all core Chat definitions. `actions/0` lists the native Actions, and `catalog/0`
+builds a catalog of the core and native definitions without a Client.
 
 | Action | Use |
 | --- | --- |
@@ -107,9 +121,11 @@ RespondInteraction requires a private `Jido.Chat.Discord.Interaction` in the
 `:interaction` execution option. Its Inspect output hides all fields. Bare token
 options are not supported: Core execution errors can log option values. For
 Gateway input, set the explicit Source option
-`interaction_sink: {HostModule, :put, [host_name]}`. The sink receives a private
-`Jido.Chat.Discord.Interaction` before normalization and Signal admission. It
-must return `:ok` promptly. Failure stops the Source before fact admission.
+`interaction_sink: {HostModule, :put, [host_name]}`. The Source calls
+`HostModule.put(interaction, host_name)`: the private
+`Jido.Chat.Discord.Interaction` comes first, then the extra arguments. The call
+happens before normalization and Signal admission. It must return `:ok`
+promptly. Failure stops the Source before fact admission.
 
 The host must own a bounded store, room checks, atomic single-use lookup, expiry,
 and cleanup. Store the private value outside Signals and Agent state. Pass it to
@@ -156,7 +172,23 @@ within three seconds with RespondInteraction, PostEphemeral, or OpenModal.
 `Webhook.verify(client, exact_body, headers)` alone checks the signature. It
 reads the application's hex-encoded Ed25519 public key from
 `credentials: %{public_key: key}` and returns `:ok`,
-`{:error, :invalid_signature}`, or `{:error, :missing_public_key}`.
+`{:error, :invalid_signature}`, or `{:error, :missing_public_key}`. A host that
+decodes the body itself can build the private control from the verified input:
+
+```elixir
+%Jido.Chat.Discord.Interaction{
+  client_id: client.id,
+  bot_id: client.config[:bot_id],
+  room_id: input["channel_id"],
+  interaction_id: input["id"],
+  token: input["token"],
+  received_at: System.monotonic_time(:millisecond),
+  user_id: get_in(input, ["member", "user", "id"]) || get_in(input, ["user", "id"])
+}
+```
+
+Take `received_at` from `System.monotonic_time(:millisecond)` when the request
+arrives; the three-second deadline uses that clock.
 
 ## Ephemeral replies and modals
 
