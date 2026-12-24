@@ -7,7 +7,7 @@ history, reactions, local Room Agents, participants, provider account
 declarations, bridge bindings, and one application-wide Signal Bus. The host
 owns the Jido instance, secret resolver, storage processes, and presence system.
 
-See the [full static SDK API](guides/static_sdk.md) for all 23 Actions, 86 Signals, provider contracts, Flow and Router examples, and the breaking migration.
+See the [static SDK design](guides/static_sdk.md) for how Clients, Actions, and Signals fit together, with Flow and Router examples.
 
 See the [current public API reference](guides/public_api.md) for the Core SDK and
 provider contracts.
@@ -25,25 +25,40 @@ resource adapters.
 
 See the [source layout](guides/source_layout.md) for module groups and removed APIs.
 
-The example uses the default Telegram transport. Add `:ex_gram` and `:req` to the host app.
+The example uses the default Telegram transport. Add the transport dependencies
+to the host app, as shown in [provider setup](guides/providers.md):
 
 ```elixir
+{:ex_gram, "~> 0.71.0"},
+{:req, "~> 0.7.1"}
+```
+
+The token is a Telegram Bot API token from @BotFather. The host loads it; this
+example reads an environment variable. Room IDs are Telegram chat IDs as strings.
+
+```elixir
+token = System.fetch_env!("TELEGRAM_BOT_TOKEN")
+
 client = Jido.Chat.Client.new!(Jido.Chat.Telegram.Adapter,
   id: "support",
   credentials: %{token: token}
 )
 
+# "12345" stands for the Telegram chat ID of a chat the bot belongs to.
 {:ok, result_signal} = Jido.Chat.send_text(client, "12345", "Hello")
 message_id = result_signal.data["result"]["id"]
 {:ok, edited} = Jido.Chat.edit_message(client, "12345", message_id, "Updated")
 {:ok, reacted} = Jido.Chat.add_reaction(client, "12345", message_id, "👍")
 
-Jido.Chat.capabilities(client) # canonical operation names, :native or :unsupported
+# Keys are operation names, such as :send_message for send_text/4.
+Jido.Chat.capabilities(client) # %{send_message: :native, ...}
 ```
 
 The main functions are `send_text`, `stream_text`, `send_file`, `edit_message`,
 `delete_message`, `download_file`, `add_reaction`, `remove_reaction`, `fetch_metadata`,
-`start_typing`, and `create_thread`. Each runs
+`start_typing`, and `create_thread`. `send_message/3` takes structured
+SendMessage data, `execute/3` runs any request Signal, and `normalize/3` turns
+webhook or polling input into incoming Signals. Each helper runs
 an existing Action with a request Signal and returns a completion Signal.
 Capability discovery reads local adapter declarations without I/O.
 
@@ -51,14 +66,17 @@ Telegram, Discord, Slack, Signal Messenger, and X are part of `jido_chat`.
 Add the optional transport dependencies for the features you use. See
 [provider setup and migration](guides/providers.md).
 
-Starting `:jido_chat` starts no process, table, room, queue, or storage resource.
+Starting `:jido_chat` starts its `:jido` dependency but no Chat process, table,
+room, queue, or storage resource.
 Core and `Jido.Chat.Plugin` continue to work without Runtime.
 
 Core and provider operations use native `Jido.Action` modules. Provider adapters
 register their Actions and typed Signals with `operation_definitions/0` and
 register incoming facts with `event_definitions/0`. `Jido.Chat.execute/3` runs
-core and provider requests. Main helpers accept `timeout:` in milliseconds and
-`options:` for private transport options. Native Exec calls return data, and
+core and provider requests. Main helpers accept `request_id:`, `timeout:` in milliseconds
+(`:infinity` by default), `options:` for private transport options, and
+`signal_options:` for Signal constructor options such as trace extensions.
+Unknown or duplicate options fail with `:invalid_options`. Native Exec calls return data, and
 the SDK builds the completion Signal. See the [public API guide](guides/public_api.md)
 for a provider extension example.
 
