@@ -51,7 +51,7 @@ that are absent from both.
 | `:service_url`, `:tenant_id`, `:scope`, `:team_id`, `:channel_id`, `:bot_id`, `:user_id`, `:conversation_ref` | Route a room given as a plain conversation ID. |
 | `:allowed_service_hosts` | Bot Connector hosts the transport may call. Defaults to the public and government `smba` hosts. |
 | `:allowed_file_hosts` | Hosts of pre-authenticated attachment URLs. Defaults to `sharepoint.com`, `sharepoint.us` and `sharepoint-mil.us`. |
-| `:max_media_bytes` | The largest attachment `download_file` returns. |
+| `:max_media_bytes` | The largest attachment `download_file` returns, a positive integer (default 25 MB, 26,214,400 bytes). A larger download stops early with `media_too_large`. |
 | `:openid_keys_url`, `:openid_cache_seconds`, `:openid_refetch_seconds`, `:issuer`, `:clock_skew_seconds`, `:jwks` | Request verification. See `Jido.Chat.Teams.Auth.JwtVerifier`. |
 
 ## Rooms

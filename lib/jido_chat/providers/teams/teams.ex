@@ -34,7 +34,8 @@ defmodule Jido.Chat.Teams do
       (default: the public and government `smba` hosts).
     * `:allowed_file_hosts` - hosts of pre-authenticated attachment download
       URLs (default: `sharepoint.com`, `sharepoint.us`, `sharepoint-mil.us`).
-    * `:max_media_bytes` - the largest attachment `download_file` returns.
+    * `:max_media_bytes` - the largest attachment `download_file` returns, a
+      positive integer (default 25 MB, 26,214,400 bytes).
     * `:req` - the HTTP client module (default `Req`), for tests.
     * Request verification options are listed in
       `Jido.Chat.Teams.Auth.JwtVerifier`.
