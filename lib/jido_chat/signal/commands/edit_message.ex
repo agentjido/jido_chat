@@ -8,7 +8,8 @@ defmodule Jido.Chat.Signal.EditMessage do
   A request with `files` needs the `:edit_attachments` capability in addition to
   `:edit_message`; without it, execution fails with code `unsupported` and
   outcome `not_attempted` before any provider call. Omit `files` to keep the
-  current attachments.
+  current attachments; `files: []` and `nil` are invalid. `text` stays required,
+  so to replace only the attachments, send the current text with the new files.
 
   The completed message result reports the attachments after the edit in
   `media` when the adapter knows them. `media: []` confirms that every

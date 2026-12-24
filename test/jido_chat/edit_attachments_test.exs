@@ -85,6 +85,21 @@ defmodule Jido.Chat.EditAttachmentsTest do
     assert Jido.Chat.Adapter.native_capabilities([:edit_message])[:edit_attachments] == :unsupported
   end
 
+  defmodule AttachmentsWithoutEdit do
+    use Jido.Chat.Adapter
+    def channel_type, do: :attachments_without_edit
+    def capabilities, do: %{edit_attachments: :native}
+    def invoke(_, _, _), do: {:error, :unused}
+    def normalize(_, _, _), do: {:error, :unused}
+  end
+
+  test "edit_attachments without edit_message fails capability validation" do
+    assert {:error, %Jido.Chat.Errors.Contract{code: :invalid_capabilities}} =
+             Jido.Chat.Adapter.validate_capabilities(AttachmentsWithoutEdit)
+
+    assert :ok = Jido.Chat.Adapter.validate_capabilities(Native)
+  end
+
   test "an edit with files to a text-only editor fails before invoke while a text edit proceeds" do
     client = client(TextOnly)
 

@@ -83,7 +83,8 @@ or provider availability. The host can use it to select available agent Actions.
 
 The map also has `:edit_attachments`, which is not an operation. It reports
 whether an edit can replace the message's attachments, and it is declared
-separately from `:edit_message`: text edit support does not imply it. No bundled
+separately from `:edit_message`: text edit support does not imply it, and it
+requires `:edit_message`. No bundled
 provider supports it. An adapter declares it with
 `Jido.Chat.Adapter.native_capabilities([:edit_message, :edit_attachments])` and
 reads the sources from the EditMessage request's `data["files"]`.
@@ -95,7 +96,11 @@ edited.data["result"]["media"] # attachments after the edit, when the adapter kn
 ```
 
 `files` is a list of 1 to 10 file sources, each in the shape `send_file/4`
-accepts as its source. It replaces the attachments; omit it to keep them. When
+accepts as its source. It replaces the attachments; omit it to keep them.
+`files: []` and `nil` are invalid. `text` stays required, so to replace only the
+attachments, send the current text with the new files. Declaring
+`:edit_attachments` as `:native` without `:edit_message` fails capability
+validation. When
 `:edit_attachments` is not `:native`, an edit with `files` returns a typed
 EditMessage failure with code `unsupported` and outcome `not_attempted` before
 any provider call. The result's `media` lists the attachments after the edit

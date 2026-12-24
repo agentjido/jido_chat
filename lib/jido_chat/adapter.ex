@@ -114,7 +114,7 @@ defmodule Jido.Chat.Adapter do
 
     case native -- names do
       [] -> Map.new(names, &{&1, if(&1 in native, do: :native, else: :unsupported)})
-      unknown -> raise ArgumentError, "unknown core operations: #{inspect(unknown)}"
+      unknown -> raise ArgumentError, "unknown core operations or features: #{inspect(unknown)}"
     end
   end
 
@@ -193,6 +193,7 @@ defmodule Jido.Chat.Adapter do
     valid =
       is_map(declared) and
         Enum.all?(declared, fn {key, status} -> is_atom(key) and status in [:native, :unsupported] end) and
+        (declared[:edit_attachments] != :native or declared[:edit_message] == :native) and
         valid_extensions?(adapter)
 
     if valid, do: :ok, else: Jido.Chat.Signal.Policy.error(:invalid_capabilities)
