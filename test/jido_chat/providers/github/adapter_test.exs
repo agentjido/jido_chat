@@ -31,7 +31,8 @@ defmodule Jido.Chat.GitHub.AdapterTest do
 
     assert capabilities |> Map.keys() |> Enum.sort() == core
 
-    for operation <- ~w(send_message edit_message delete_message fetch_message fetch_messages get_user)a do
+    for operation <-
+          ~w(send_message edit_message delete_message fetch_message fetch_messages get_user send_file add_reaction remove_reaction fetch_thread list_threads create_thread fetch_subject get_thread_participants)a do
       assert capabilities[operation] == :native
     end
 

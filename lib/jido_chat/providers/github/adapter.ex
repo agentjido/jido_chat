@@ -5,7 +5,9 @@ defmodule Jido.Chat.GitHub.Adapter do
   alias Jido.Chat.GitHub
   alias Jido.Chat.GitHub.{Normalizer, Operations, Transport.ReqClient}
 
-  @native ~w(send_message edit_message delete_message fetch_message fetch_messages get_user)a
+  @native ~w(send_message send_file edit_message delete_message fetch_message fetch_messages get_user
+             add_reaction remove_reaction fetch_thread list_threads create_thread fetch_subject
+             get_thread_participants)a
 
   @impl true
   def channel_type, do: :github
