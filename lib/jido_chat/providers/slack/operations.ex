@@ -35,15 +35,39 @@ defmodule Jido.Chat.Slack.Operations do
 
   def invoke(_, _, _, _), do: {:error, {:not_attempted, :unsupported}}
 
+  @unauthorized ~w(invalid_auth not_authed token_revoked token_expired account_inactive)
+  @forbidden ~w(missing_scope no_permission not_in_channel restricted_action)
+  @not_found ~w(channel_not_found message_not_found user_not_found thread_not_found file_not_found)
+  @http_codes %{401 => :unauthorized, 403 => :forbidden, 404 => :not_found, 429 => :rate_limited}
+
   defp classify({:error, :not_found}), do: {:error, {:rejected, :not_found}}
 
-  defp classify({:error, {:slack_api_error, code, _}} = error) do
-    case code do
-      "message_not_found" -> {:error, {:rejected, :not_found}}
-      code when code in ["invalid_blocks", "invalid_blocks_format"] -> {:error, {:rejected, :provider_failure}}
+  # Slack answered with ok: false, so the request was rejected.
+  defp classify({:error, {:slack_api_error, code, _}}) do
+    category =
+      cond do
+        code in @unauthorized -> :unauthorized
+        code in @forbidden -> :forbidden
+        code in @not_found -> :not_found
+        code == "ratelimited" -> :rate_limited
+        true -> :provider_failure
+      end
+
+    {:error, {:rejected, category}}
+  end
+
+  defp classify({:error, {:http_error, 429, _body, %{retry_after_ms: _} = hints}}),
+    do: {:error, {:rejected, :rate_limited, hints}}
+
+  defp classify({:error, {:http_error, status, _body}} = error) do
+    case @http_codes do
+      %{^status => code} -> {:error, {:rejected, code}}
       _ -> error
     end
   end
+
+  # The request may have reached Slack, so its outcome is unknown.
+  defp classify({:error, %{__struct__: Req.TransportError, reason: :timeout}}), do: {:error, {:unknown, :timeout, %{}}}
 
   defp classify(result), do: result
 

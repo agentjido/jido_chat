@@ -197,6 +197,23 @@ defmodule Jido.Chat.Slack.Transport.ReqClientCoverageTest do
     defp upload, do: %{body: "bytes", filename: "a.txt"}
   end
 
+  describe "rate limits" do
+    test "a 429 carries Slack's Retry-After delay in milliseconds" do
+      stub(fn _, _, _ -> {429, "slow down", [{"retry-after", "30"}]} end)
+
+      assert {:error, {:http_error, 429, "slow down", %{retry_after_ms: 30_000}}} =
+               ReqClient.send_message("xoxb", "C1", "hi", opts())
+
+      stub(fn _, _, _ -> {429, "slow down", [{"retry-after", "soon"}]} end)
+      assert {:error, {:http_error, 429, "slow down"}} = ReqClient.send_message("xoxb", "C1", "hi", opts())
+
+      stub(fn :get, _, _ -> {429, "slow down", [{"retry-after", "2"}]} end)
+
+      assert {:error, {:http_error, 429, "slow down", %{retry_after_ms: 2_000}}} =
+               ReqClient.download_file("xoxb", "https://files.slack.com/F1", opts())
+    end
+  end
+
   describe "downloads" do
     test "HTTP and transport failures are explicit" do
       stub(fn :get, _, _ -> {404, "missing"} end)
