@@ -114,7 +114,8 @@ defmodule Jido.Chat.Telegram.Normalizer do
       true ->
         with true <- is_binary(room) and is_binary(message_id),
              subject <- Identity.conversation_subject(context.client.id, room),
-             {:ok, media} <- media(context, message) do
+             {:ok, media} <- media(context, message),
+             {:ok, reply_context} <- reply_context(context, field(message, "reply_to_message")) do
           base = %{
             "room_id" => room,
             "message_id" => message_id,
@@ -137,7 +138,7 @@ defmodule Jido.Chat.Telegram.Normalizer do
               |> Map.put("conversation_kind", conversation_kind(message |> field("chat") |> field("type")))
               |> optional("conversation_name", message |> field("chat") |> field("title"))
               |> optional("reply_to_id", message |> field("reply_to_message") |> field("message_id") |> identifier())
-              |> optional("reply_context", reply_context(field(message, "reply_to_message"), context.client))
+              |> optional("reply_context", reply_context)
               |> Map.merge(mentions(message, context.client))
             end
 
@@ -197,14 +198,6 @@ defmodule Jido.Chat.Telegram.Normalizer do
   end
 
   defp map_item(_context, _kind, _payload, _id), do: Policy.error(:invalid_delivery)
-
-  # Telegram also sets message_thread_id on an ordinary reply, where it names
-  # the replied-to message. Only a message flagged as a topic message belongs
-  # to a forum topic.
-  defp topic_id(message) do
-    if field(message, "is_topic_message") == true,
-      do: message |> field("message_thread_id") |> identifier()
-  end
 
   # Telegram also sets message_thread_id on an ordinary reply, where it names
   # the replied-to message. Only a message flagged as a topic message belongs
@@ -464,15 +457,21 @@ defmodule Jido.Chat.Telegram.Normalizer do
 
   defp utf16_slice(_text, _offset, _length), do: nil
 
-  defp reply_context(nil, _binding), do: nil
+  defp reply_context(_context, nil), do: {:ok, nil}
 
-  defp reply_context(message, client) do
-    %{
-      "message_id" => identifier(field(message, "message_id")),
-      "text" => field(message, "text") || field(message, "caption"),
-      "sender" => sender(field(message, "from") || field(message, "sender_chat"), client)
-    }
-    |> select_present()
+  # The quoted message's media stays in the reply context, separate from the
+  # media of the reply itself.
+  defp reply_context(context, message) do
+    with {:ok, media} <- media(context, message) do
+      {:ok,
+       %{
+         "message_id" => identifier(field(message, "message_id")),
+         "text" => field(message, "text") || field(message, "caption"),
+         "sender" => sender(field(message, "from") || field(message, "sender_chat"), context.client),
+         "media" => if(media != [], do: media)
+       }
+       |> select_present()}
+    end
   end
 
   defp sender(nil, _binding), do: nil

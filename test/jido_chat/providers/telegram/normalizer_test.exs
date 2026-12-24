@@ -144,6 +144,37 @@ defmodule Jido.Chat.Telegram.NormalizerTest do
     assert [%{"audio_role" => "voice_note"}] = fact.data["media"]
   end
 
+  test "a text reply to a voice note keeps the quoted media in the reply context", %{binding: binding} do
+    quoted = %{
+      "message_id" => 42,
+      "from" => %{"id" => 11, "first_name" => "Ann"},
+      "caption" => "listen",
+      "voice" => %{"file_id" => "quoted-voice", "duration" => 3}
+    }
+
+    [fact] =
+      normalized(binding, update(10, %{"message" => message(%{"text" => "Got it", "reply_to_message" => quoted})})).signals
+
+    assert fact.data["media"] in [nil, []]
+    assert fact.data["reply_to_id"] == "42"
+
+    assert %{"message_id" => "42", "text" => "listen", "media" => [media]} = fact.data["reply_context"]
+    assert media["kind"] == "audio"
+    assert media["audio_role"] == "voice_note"
+    assert media["resource_ref"]["id"] == "telegram://file/quoted-voice"
+
+    photo_reply =
+      message(%{
+        "photo" => [%{"file_id" => "own-photo"}],
+        "caption" => "mine",
+        "reply_to_message" => %{"message_id" => 41, "text" => "plain"}
+      })
+
+    [fact] = normalized(binding, update(11, %{"message" => photo_reply})).signals
+    assert [%{"resource_ref" => %{"id" => "telegram://file/own-photo"}}] = fact.data["media"]
+    refute Map.has_key?(fact.data["reply_context"], "media")
+  end
+
   test "edited messages and edited channel posts are update facts", %{binding: binding} do
     for kind <- ~w(edited_message edited_channel_post) do
       [fact] = normalized(binding, %{"update_id" => 20, kind => message(%{"edit_date" => 200})}).signals
