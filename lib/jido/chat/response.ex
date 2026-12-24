@@ -1,6 +1,12 @@
 defmodule Jido.Chat.Response do
   @moduledoc """
   Canonical normalized outbound send/edit result.
+
+  `external_thread_id` is the thread or topic the provider reports for the
+  outbound message, and `external_reply_to_id` the message it replies to. Both
+  are optional and independent; neither is inferred from the other. They report
+  provider identity and do not replace the logical routing destination kept by
+  `Jido.Chat.SentMessage.thread_id`.
   """
 
   @schema Zoi.struct(
@@ -8,6 +14,8 @@ defmodule Jido.Chat.Response do
             %{
               external_message_id: Zoi.any() |> Zoi.nullish(),
               external_room_id: Zoi.any() |> Zoi.nullish(),
+              external_thread_id: Zoi.string() |> Zoi.nullish(),
+              external_reply_to_id: Zoi.any() |> Zoi.nullish(),
               timestamp: Zoi.any() |> Zoi.nullish(),
               channel_type: Zoi.atom() |> Zoi.nullish(),
               status: Zoi.enum([:sent, :edited, :accepted, :failed]) |> Zoi.default(:sent),
@@ -62,6 +70,8 @@ defmodule Jido.Chat.Response do
     %{
       external_message_id: external_message_id,
       external_room_id: external_room_id,
+      external_thread_id: stringify(fetch.(:external_thread_id)),
+      external_reply_to_id: fetch.(:external_reply_to_id),
       timestamp: normalized_timestamp,
       channel_type: channel_type,
       status: normalize_atom(fetch.(:status) || :sent),

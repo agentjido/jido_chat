@@ -266,6 +266,61 @@ defmodule Jido.Chat.SerializationTest do
              incoming |> Incoming.to_map() |> Incoming.from_map()
   end
 
+  test "quoted media stays in the reply context, apart from the reply's own media" do
+    voice = %{kind: :audio, url: "telegram://file/original", media_type: "audio/ogg", audio_role: :voice_note}
+    reply_voice = %{"kind" => "audio", "url" => "telegram://file/reply", "audio_role" => "voice_note"}
+    photo = %{kind: :image, url: "telegram://file/photo", caption: "Chart"}
+
+    cases = [
+      {"text to text", [], []},
+      {"text to voice", [], [voice]},
+      {"voice to text", [reply_voice], []},
+      {"voice to voice", [reply_voice], [voice]},
+      {"text to captioned photo", [], [photo]}
+    ]
+
+    for {label, own, quoted} <- cases do
+      incoming =
+        Incoming.new(%{
+          external_room_id: "chat-1",
+          external_message_id: 43,
+          external_reply_to_id: 42,
+          media: own,
+          reply_context: %{external_message_id: 42, media: quoted}
+        })
+
+      message = Message.from_incoming(incoming)
+
+      for revived <- [message, message |> Message.to_map() |> Message.from_map()] do
+        assert length(revived.attachments) == length(own), label
+        assert length(revived.reply_context.media) == length(quoted), label
+        assert Enum.map(revived.reply_context.media, & &1.url) == Enum.map(quoted, &(&1[:url] || &1["url"])), label
+      end
+
+      assert incoming |> Incoming.to_map() |> Incoming.from_map() |> Map.get(:reply_context) ==
+               incoming.reply_context,
+             label
+    end
+
+    [quoted_voice] = ReplyContext.new(%{"media" => [voice]}).media
+    assert quoted_voice.audio_role == :voice_note
+    assert quoted_voice.media_type == "audio/ogg"
+    assert ReplyContext.new(%{id: "legacy"}).media == []
+    assert ReplyContext.from_map(%{"id" => "legacy", "__type__" => "reply_context"}).media == []
+  end
+
+  test "responses report provider thread and reply identity independently" do
+    for {thread, reply} <- [{nil, nil}, {nil, 42}, {9, nil}, {9, 42}] do
+      response =
+        Response.new(%{"external_message_id" => 43, "external_thread_id" => thread, external_reply_to_id: reply})
+
+      assert response.external_thread_id == if(thread, do: to_string(thread))
+      assert response.external_reply_to_id == reply
+      assert response.external_message_id == 43
+      assert Response.new(response) == response
+    end
+  end
+
   test "event envelope revives a message payload with reply data" do
     reviver = Chat.reviver()
 
