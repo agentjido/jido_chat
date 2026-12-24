@@ -5,11 +5,18 @@ defmodule Jido.Chat.X.Operations do
 
   alias Jido.Chat.{Client, Signal}
   alias Jido.Chat.X.Adapter
+  alias Jido.Chat.X.Transport.XdkClient
 
   @doc false
   @spec invoke(atom(), Client.t() | term(), map(), keyword()) :: {:ok, map()} | {:error, term()}
   def invoke(operation, %Client{adapter: Adapter} = client, signal, opts) do
-    call(operation, client, signal.data, Keyword.merge(client.config, opts))
+    opts = Keyword.merge(client.config, opts)
+
+    if client.transport == XdkClient and not Keyword.has_key?(opts, :xdk_client) do
+      {:error, {:not_attempted, :missing_xdk_client}}
+    else
+      operation |> call(client, signal.data, opts) |> classify()
+    end
   end
 
   def invoke(_, _, _, _), do: {:error, {:not_attempted, :unsupported}}
@@ -53,6 +60,49 @@ defmodule Jido.Chat.X.Operations do
     do: {:ok, %{"id" => data["user_id"], "kind" => "direct"}}
 
   defp call(_, _, _, _), do: {:error, {:not_attempted, :unsupported}}
+
+  # Map XDK errors to the Chat outcome classes. X answered a rejected request;
+  # a timeout or a server error may follow a send, so its outcome is unknown;
+  # a connection that never opened was not attempted.
+  defp classify({:error, %{__struct__: Xdk.Errors.RateLimitError} = error}) do
+    hints =
+      case Map.get(error, :retry_after_ms) do
+        ms when is_integer(ms) and ms >= 0 -> %{retry_after_ms: ms}
+        _ -> %{}
+      end
+
+    {:error, {:rejected, :rate_limited, hints}}
+  end
+
+  defp classify({:error, %{__struct__: Xdk.Errors.ApiError, status: status}}) do
+    case status do
+      401 -> {:error, {:rejected, :unauthorized}}
+      403 -> {:error, {:rejected, :forbidden}}
+      404 -> {:error, {:rejected, :not_found}}
+      429 -> {:error, {:rejected, :rate_limited, %{}}}
+      status when is_integer(status) and status in 400..499 -> {:error, {:rejected, :provider_failure}}
+      _ -> {:error, {:unknown, :provider_failure, %{}}}
+    end
+  end
+
+  defp classify({:error, %{__struct__: Xdk.Errors.TransportError, reason: reason}}) do
+    case transport_reason(reason) do
+      :timeout ->
+        {:error, {:unknown, :timeout, %{}}}
+
+      reason when reason in [:econnrefused, :nxdomain, :ehostunreach, :enetunreach] ->
+        {:error, {:not_attempted, reason}}
+
+      _ ->
+        {:error, {:unknown, :provider_failure, %{}}}
+    end
+  end
+
+  defp classify({:error, %{__struct__: Xdk.Errors.DecodeError}}), do: {:error, :invalid_provider_result}
+  defp classify(result), do: result
+
+  defp transport_reason(%{reason: reason}), do: transport_reason(reason)
+  defp transport_reason(reason), do: reason
 
   defp send_text(client, "conversation:" <> conversation_id, text, opts),
     do: client.transport.send_conversation_message(conversation_id, text, opts)
