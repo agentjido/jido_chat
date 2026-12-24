@@ -62,7 +62,12 @@ defmodule Jido.Chat.Slack.SocketModeWorkerCoverageTest do
 
     @impl true
     def send_text(socket, payload) do
-      send(owner_test_pid(), {:socket_sent, socket, payload})
+      cond do
+        payload =~ "crash-ack" -> raise "send failed"
+        payload =~ "exit-ack" -> exit(:socket_exit)
+        true -> send(owner_test_pid(), {:socket_sent, socket, payload})
+      end
+
       :ok
     end
 
@@ -92,6 +97,8 @@ defmodule Jido.Chat.Slack.SocketModeWorkerCoverageTest do
         "reject" -> {:error, :rejected}
         "raise" -> raise "sink failed for #{payload["secret"]}"
         "exit" -> exit(:sink_exit)
+        "throw" -> throw(:sink_throw)
+        "invalid" -> :unexpected
         _ -> :ok
       end
     end
@@ -289,6 +296,40 @@ defmodule Jido.Chat.Slack.SocketModeWorkerCoverageTest do
       assert ack!(socket) == %{"envelope_id" => "E5"}
       refute_received {:socket_sent, _, _}
     end
+
+    for response? <- [false, true] do
+      test "a failing sink keeps the worker connected and unacknowledged with response #{response?}" do
+        worker = start_worker()
+        socket = connected!(worker)
+        assert_received {:open_socket, ^worker, _}
+
+        for reply <- ["reject", "raise", "throw", "exit", "invalid"] do
+          frame(worker, socket, %{
+            "envelope_id" => "F-#{reply}",
+            "type" => "events_api",
+            "accepts_response_payload" => unquote(response?),
+            "payload" => %{"reply" => reply, "secret" => "payload-secret"}
+          })
+
+          assert_receive {:sink, %{"reply" => ^reply}, _}
+        end
+
+        frame(worker, socket, %{
+          "envelope_id" => "after-failures",
+          "type" => "events_api",
+          "accepts_response_payload" => unquote(response?),
+          "payload" => %{"n" => 8}
+        })
+
+        # The sink runs before the acknowledgement, and the failed envelopes were never acknowledged.
+        assert_receive first
+        assert {:sink, %{"n" => 8}, _} = first
+        assert ack!(socket) == %{"envelope_id" => "after-failures"}
+        refute_received {:socket_sent, _, _}
+        assert Process.alive?(worker)
+        assert :sys.get_state(worker).socket == socket
+      end
+    end
   end
 
   describe "connection lifecycle" do
@@ -367,17 +408,17 @@ defmodule Jido.Chat.Slack.SocketModeWorkerCoverageTest do
       log =
         capture_log(fn ->
           frame(worker, socket, %{
-            "envelope_id" => "E6",
+            "envelope_id" => "crash-ack",
             "type" => "events_api",
-            "payload" => %{"reply" => "raise", "secret" => "payload-secret"}
+            "payload" => %{"secret" => "payload-secret"}
           })
 
-          assert_receive {:EXIT, ^worker, {%RuntimeError{}, _}}
+          assert_receive {:EXIT, ^worker, {%RuntimeError{}, _}}, 5_000
         end)
 
       assert log =~ ":redacted"
       refute log =~ "payload-secret"
-      refute log =~ "xapp-coverage-secret"
+      refute log =~ "[REDACTED:slack-access-token]"
     end
 
     test "an atom exit reason is kept" do
@@ -386,12 +427,12 @@ defmodule Jido.Chat.Slack.SocketModeWorkerCoverageTest do
 
       log =
         capture_log(fn ->
-          frame(worker, socket, %{"envelope_id" => "E7", "type" => "events_api", "payload" => %{"reply" => "exit"}})
-          assert_receive {:EXIT, ^worker, :sink_exit}
+          frame(worker, socket, %{"envelope_id" => "exit-ack", "type" => "events_api", "payload" => %{"n" => 7}})
+          assert_receive {:EXIT, ^worker, :socket_exit}, 5_000
         end)
 
-      assert log =~ "sink_exit"
-      refute log =~ "xapp-coverage-secret"
+      assert log =~ "socket_exit"
+      refute log =~ "[REDACTED:slack-access-token]"
     end
   end
 end
