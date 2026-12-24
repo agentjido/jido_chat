@@ -157,4 +157,111 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorkerTest do
     assert_receive :partial_connection_cleaned
     assert {:error, :killed} = Task.await(task)
   end
+
+  def admit_with(test_pid, reply, signals, _opts) do
+    send(test_pid, {:admitted, length(signals)})
+    reply
+  end
+
+  defp admission_worker(reply) do
+    profile = "admission-#{System.unique_integer([:positive])}"
+
+    {:ok, worker} =
+      ConnectionWorker.start_link(
+        client: client(Transport, profile),
+        admission_mfa: {__MODULE__, :admit_with, [self(), reply]},
+        lifecycle_mfa: callback(self(), :lifecycle),
+        transport: Transport,
+        config: %{profile: profile, test_pid: self()}
+      )
+
+    assert_receive {:transport_connect, relay}
+    {worker, relay}
+  end
+
+  defp text_messages(count, text \\ "hi") do
+    for i <- 1..count do
+      %Amarula.Msg{
+        id: "m-#{i}",
+        channel: Address.pn("15550001"),
+        from: Address.pn("15550002"),
+        type: :text,
+        content: text,
+        raw: %Amarula.Protocol.Proto.Message{}
+      }
+    end
+  end
+
+  test "a history batch over 100 messages is admitted in deliveries of at most 100" do
+    {worker, relay} = admission_worker(:ok)
+    send(relay, {:amarula, :history_sync, %{messages: text_messages(101)}})
+
+    assert_receive {:admitted, 100}
+    assert_receive {:admitted, 1}
+    assert %{status: :connecting} = ConnectionWorker.status(worker)
+    GenServer.stop(worker)
+  end
+
+  test "a delivery over the size or failure limit is split until it fits" do
+    {worker, relay} = admission_worker(:ok)
+    send(relay, {:amarula, :history_sync, %{messages: text_messages(100, String.duplicate("a", 15_000))}})
+    assert_receive {:admitted, 50}, 2_000
+    assert_receive {:admitted, 50}, 2_000
+
+    odd = %Address{user: "1", kind: :unsupported, server: "newsletter"}
+    malformed = for message <- text_messages(30), do: %{message | channel: odd}
+    send(relay, {:amarula, :messages_upsert, %{messages: malformed}})
+    assert_receive {:admitted, 15}
+    assert_receive {:admitted, 15}
+    assert Process.alive?(worker)
+    GenServer.stop(worker)
+  end
+
+  for reply <- [{:error, :input_rejected}, :unexpected] do
+    test "an admission reply of #{inspect(reply)} drops the input and keeps the worker" do
+      {worker, relay} = admission_worker(unquote(Macro.escape(reply)))
+      send(relay, {:amarula, :messages_upsert, %{messages: text_messages(1)}})
+
+      assert_receive {:admitted, 1}
+      assert_receive {:lifecycle, %{event: :input_dropped, category: :connection_lifecycle}}
+      send(relay, {:amarula, :messages_upsert, %{messages: text_messages(2)}})
+      assert_receive {:admitted, 2}
+      assert Process.alive?(worker)
+      GenServer.stop(worker)
+    end
+  end
+
+  test "a connect that does not return in time fails startup and is stopped when it completes" do
+    test_pid = self()
+    profile = "hung-#{System.unique_integer([:positive])}"
+
+    task =
+      Task.async(fn ->
+        GenServer.start(ConnectionWorker,
+          client: client(DelayedTransport, profile),
+          admission_mfa: callback(test_pid, :signals),
+          transport: DelayedTransport,
+          connect_timeout_ms: 100,
+          config: %{profile: profile, test_pid: test_pid}
+        )
+      end)
+
+    assert_receive {:establishing, receiver}
+    assert {:ok, {:error, :connection_failed}} = Task.yield(task, 2_000)
+    send(receiver, :continue)
+    assert_receive :partial_connection_cleaned
+  end
+
+  test "an invalid connect timeout is rejected" do
+    for value <- [0, 300_001, :infinity] do
+      assert {:error, :invalid_connect_timeout} =
+               GenServer.start(ConnectionWorker,
+                 client: client(Transport, "invalid"),
+                 admission_mfa: callback(self(), :signals),
+                 transport: Transport,
+                 connect_timeout_ms: value,
+                 config: %{profile: "invalid", test_pid: self()}
+               )
+    end
+  end
 end

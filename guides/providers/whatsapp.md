@@ -131,7 +131,9 @@ extension Actions.
 Source options are `:profile`, `:config` (`:storage`, `:storage_root`,
 `:sync_history`, `:sync_full_history`, `:qr_timeout`), `:connect_opts`,
 `:lifecycle_mfa`, `:lifecycle_opts`, `:identity_timeout_ms` (1..5,000, default
-2,500) and `:push_timeout`.
+2,500), `:connect_timeout_ms` (1..300,000, default 30,000) and `:push_timeout`.
+A connect that does not finish within `:connect_timeout_ms` fails cleanly, and
+the connection is stopped if it completes later.
 
 The Source emits `MessageReceived`, `MessageUpdated`, `MessageDeleted`,
 `ReactionAdded`, `ReactionRemoved` and `NormalizationFailed`. One malformed item
@@ -141,9 +143,19 @@ facts. Media carries an opaque `resource_ref` for `Jido.Chat.download_file/3`.
 Signals never carry credentials, QR data, Amarula structs, media keys or
 download URLs.
 
+Inbound batches, including history sync chunks, are admitted in deliveries of
+at most 100 items and split further when a delivery is over 1 MiB or has more
+than 20 `NormalizationFailed` facts. A room ID that is empty, over 2,048 bytes
+or not UTF-8 makes only its own item a `NormalizationFailed` fact.
+
 A `:lifecycle_mfa` callback receives sanitized connection status maps with
 `category: :connection_lifecycle` and a `presentation`. It is not a chat Signal
-path.
+path. Events include `:input_dropped` (the Sensor or admission callback did not
+accept a delivery; the worker keeps running), `:storage_unavailable` and
+`:error`. After a managed storage outage the worker reconnects once storage is
+ready; if that connect fails it reports `:error` with `status: :failed` and
+does not retry, because repeated linked-device connects risk an account ban.
+Call `ConnectionWorker.reconnect/1` to try again.
 
 ## Storage
 

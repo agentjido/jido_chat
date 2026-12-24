@@ -44,7 +44,7 @@ defmodule Jido.Chat.WhatsApp.Normalizer do
   end
 
   defp append_failure(client, delivery_id, item, index, acc) do
-    room = room_id(item)
+    room = item |> room_id() |> subject_room()
 
     data =
       %{
@@ -183,9 +183,20 @@ defmodule Jido.Chat.WhatsApp.Normalizer do
   defp thread_id(_attrs), do: nil
 
   defp signal(client, definition, room, data) do
-    subject = if is_binary(room), do: Identity.conversation_subject(client.id, room)
-    definition.new(data, source: client.source, subject: subject)
+    if is_binary(room) and is_nil(subject_room(room)) do
+      {:error, :invalid_room}
+    else
+      subject = if is_binary(room), do: Identity.conversation_subject(client.id, room)
+      definition.new(data, source: client.source, subject: subject)
+    end
   end
+
+  # `Identity.conversation_subject/2` raises for a room that is empty, longer
+  # than 2,048 bytes or not UTF-8. Such a room fails only its own item.
+  defp subject_room(room) when is_binary(room) and room != "" and byte_size(room) <= 2_048,
+    do: if(String.valid?(room), do: room)
+
+  defp subject_room(_room), do: nil
 
   defp media(_client, [], _opts), do: {:ok, nil}
 

@@ -12,7 +12,17 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
   account name without enabling history synchronization. Its deadline defaults
   to 2,500 ms (`:identity_timeout_ms`, allowed range 1..5,000).
   Managed storage outages pause the connection and retry readiness without
-  terminating the worker or consuming the host supervisor restart budget.
+  terminating the worker or consuming the host supervisor restart budget. Once
+  storage is ready, a failed connect sets `status: :failed`, sends an `:error`
+  lifecycle event and is not retried; call `reconnect/1`.
+
+  Each connect waits at most `:connect_timeout_ms` (default 30,000, allowed
+  range 1..300,000). A connect that completes later is stopped.
+
+  Inbound batches are admitted in deliveries of at most 100 items, split
+  further when a delivery exceeds its size or failure limit. A delivery the
+  Sensor or admission callback does not accept with `:ok` is dropped with an
+  `:input_dropped` lifecycle event; the worker keeps running.
   Lifecycle actions never become chat messages. See the WhatsApp provider guide.
   """
 
@@ -23,6 +33,9 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
   alias Jido.Chat.WhatsApp.Transport.AmarulaClient
 
   @storage_retry_interval 100
+  @delivery_items 100
+  @splittable [:too_many_signals, :too_many_failures, :delivery_too_large]
+  @default_connect_timeout 30_000
 
   @type callback_mfa :: {module(), atom(), [term()]}
 
@@ -100,11 +113,13 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
     config = Keyword.fetch!(opts, :config)
 
     timeout = Keyword.get(opts, :identity_timeout_ms, 2_500)
+    connect_timeout = Keyword.get(opts, :connect_timeout_ms, @default_connect_timeout)
     transport = Keyword.get(opts, :transport, client.transport || AmarulaClient)
     # Optional transport callbacks are detected by export, so load the module first.
     Code.ensure_loaded(transport)
 
     with :ok <- validate_identity_timeout(timeout),
+         :ok <- validate_connect_timeout(connect_timeout),
          :ok <- validate_admission(admission),
          :ok <- validate_callback(lifecycle) do
       state = %{
@@ -135,6 +150,7 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
         identity_error: :not_connected,
         identity_request: nil,
         identity_timeout_ms: timeout,
+        connect_timeout_ms: connect_timeout,
         lifecycle_dispatcher: start_dispatcher(lifecycle)
       }
 
@@ -327,10 +343,19 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
   def handle_info({:DOWN, _, :process, pid, _}, %{storage_token: {pid, _}} = state),
     do: {:noreply, wait_for_storage(state)}
 
+  # Storage is ready again but the connection failed: stop here as `reconnect/1`
+  # does. Retrying would repeat linked-device connects, which risks an account ban.
   def handle_info({:retry_storage, token}, %{storage_retry: token} = state) do
-    case connect_with_storage(%{state | storage_retry: nil, storage_retry_timer: nil}) do
-      {:ok, next} -> {:noreply, next}
-      {:stop, _} -> {:noreply, wait_for_storage(state)}
+    state = %{state | storage_retry: nil, storage_retry_timer: nil}
+
+    case connect_with_storage(state) do
+      {:ok, next} ->
+        {:noreply, next}
+
+      {:stop, _} ->
+        next = %{state | status: :failed}
+        notify(next, :error)
+        {:noreply, next}
     end
   end
 
@@ -411,6 +436,19 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
 
       {:DOWN, ^monitor, :process, ^relay, _} ->
         {:stop, :connection_failed}
+    after
+      state.connect_timeout_ms ->
+        # The receiver stops a connection that completes after this point.
+        Process.demonitor(monitor, [:flush])
+        send(relay, :abandon)
+
+        receive do
+          {:connection_result, ^attempt, _} -> :ok
+        after
+          0 -> :ok
+        end
+
+        {:stop, :connection_failed}
     end
   end
 
@@ -419,11 +457,18 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
   defp establish(owner, attempt, state) do
     ref = Process.monitor(owner)
     result = connect_and_monitor(state)
-    send(owner, {:connection_result, attempt, result})
 
-    case result do
-      {:ok, conn} -> relay_loop(owner, attempt, ref, {state.transport, conn, state.connect_opts})
-      {:error, _} -> :ok
+    receive do
+      :abandon ->
+        with {:ok, conn} <- result, do: safe_stop(state.transport, conn, state.connect_opts)
+    after
+      0 ->
+        send(owner, {:connection_result, attempt, result})
+
+        case result do
+          {:ok, conn} -> relay_loop(owner, attempt, ref, {state.transport, conn, state.connect_opts})
+          {:error, _} -> :ok
+        end
     end
   end
 
@@ -487,6 +532,10 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
 
       :stop ->
         :ok
+
+      :abandon ->
+        {transport, conn, opts} = connection
+        safe_stop(transport, conn, opts)
     end
   end
 
@@ -588,32 +637,45 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
     _, _ -> :failed
   end
 
+  # A provider batch (a history sync chunk in particular) can exceed one
+  # delivery's limits, so it is admitted in deliveries of at most 100 items.
+  # A rejected delivery is dropped with a lifecycle notice; it never stops the
+  # worker, because a restart would reconnect the linked device.
   defp admission_result(messages, metadata, state) do
-    case emit_messages(messages, metadata, state) do
-      :ok -> state
-      {:error, _} -> {:stop, :input_rejected, state}
-    end
-  end
-
-  defp emit_messages(messages, metadata, state) do
     aliases = account_jids(state)
 
-    payloads =
-      Enum.map(messages, fn msg ->
-        msg
-        |> Message.to_payload(Map.put(metadata, :profile, state.profile))
-        |> Map.put(:account_jids, aliases)
-        |> normalize_sender(state)
-      end)
+    messages
+    |> Enum.map(fn msg ->
+      msg
+      |> Message.to_payload(Map.put(metadata, :profile, state.profile))
+      |> Map.put(:account_jids, aliases)
+      |> normalize_sender(state)
+    end)
+    |> Enum.chunk_every(@delivery_items)
+    |> Enum.each(&emit_payloads(&1, state))
 
-    with {:ok, delivery} <-
-           Jido.Chat.normalize(state.client, payloads,
-             conn: state.conn,
-             profile: state.profile,
-             transport: state.transport
-           ),
-         :ok <- admit(state.admission, delivery.signals) do
-      :ok
+    state
+  end
+
+  defp emit_payloads(payloads, state) do
+    case Jido.Chat.normalize(state.client, payloads,
+           conn: state.conn,
+           profile: state.profile,
+           transport: state.transport
+         ) do
+      {:ok, delivery} ->
+        case admit(state.admission, delivery.signals) do
+          :ok -> :ok
+          _ -> notify(state, :input_dropped)
+        end
+
+      {:error, %{code: code}} when code in @splittable and length(payloads) > 1 ->
+        {first, second} = Enum.split(payloads, div(length(payloads), 2))
+        emit_payloads(first, state)
+        emit_payloads(second, state)
+
+      _ ->
+        notify(state, :input_dropped)
     end
   end
 
@@ -744,6 +806,9 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
 
   defp validate_identity_timeout(value) when is_integer(value) and value > 0 and value <= 5_000, do: :ok
   defp validate_identity_timeout(_), do: {:error, :invalid_identity_timeout}
+
+  defp validate_connect_timeout(value) when is_integer(value) and value > 0 and value <= 300_000, do: :ok
+  defp validate_connect_timeout(_), do: {:error, :invalid_connect_timeout}
 
   defp account_jids(state) do
     if function_exported?(state.transport, :account_jids, 1) do

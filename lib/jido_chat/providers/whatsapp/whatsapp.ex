@@ -35,8 +35,9 @@ defmodule Jido.Chat.WhatsApp do
 
   `source/0` accepts `:profile`, `:config` (a map with `:storage`,
   `:storage_root`, `:sync_history`, `:sync_full_history` and `:qr_timeout`),
-  `:connect_opts`, `:lifecycle_mfa`, `:lifecycle_opts`, `:identity_timeout_ms`
-  and `:push_timeout`. See `Jido.Chat.WhatsApp.ConnectionWorker`.
+  `:connect_opts`, `:lifecycle_mfa`, `:lifecycle_opts`, `:identity_timeout_ms`,
+  `:connect_timeout_ms` and `:push_timeout`. See
+  `Jido.Chat.WhatsApp.ConnectionWorker`.
 
   ## Pairing
 

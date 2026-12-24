@@ -150,21 +150,22 @@ defmodule Jido.Chat.WhatsApp.ManagedStorageTest do
     assert Enum.count(monitors, &(&1 == {:process, self()})) == 1
   end
 
-  test "failed storage recovery attempts retain at most one subscription per worker" do
+  test "a failed connect after storage recovery stops retrying and keeps no subscription" do
     stop_supervised!(Mnesia)
     managed = worker(:failing, {Mnesia, scope: :failing}, FailingTransport)
     assert %{status: :failed} = ConnectionWorker.status(managed)
+    assert_receive {:lifecycle, %{profile: "failing", event: :storage_unavailable}}
 
     storage = start_supervised!({Mnesia, max_value_bytes: 64, max_scope_bytes: 200})
 
-    for _ <- 1..6 do
-      assert_receive {:connect_attempt, "failing"}, 1_000
-    end
-
+    assert_receive {:connect_attempt, "failing"}, 1_000
+    assert_receive {:lifecycle, %{profile: "failing", event: :error, status: :failed}}, 1_000
+    # Repeated linked-device connects risk an account ban, so there is no retry loop.
+    refute_receive {:connect_attempt, "failing"}, 500
+    assert %{status: :failed} = ConnectionWorker.status(managed)
     assert Process.alive?(managed)
     {:monitors, monitors} = Process.info(storage, :monitors)
-    subscriptions = Enum.count(monitors, &(&1 == {:process, managed}))
-    assert subscriptions <= 1
+    assert Enum.count(monitors, &(&1 == {:process, managed})) == 0
   end
 
   test "literal match-pattern atoms cannot clear another host scope" do
