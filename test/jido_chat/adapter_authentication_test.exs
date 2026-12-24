@@ -61,6 +61,7 @@ defmodule Jido.Chat.AdapterAuthenticationTest do
     assert Adapter.authenticate(Linking, %{op: :begin}, nil) == {:error, :invalid_request}
     assert Adapter.authenticate(Linking, %{op: :begin}, "owner", [:bad]) == {:error, :invalid_request}
     assert Adapter.authenticate(Linking, %{op: :begin}, "owner", %{}) == {:error, :invalid_request}
+    assert Adapter.authenticate("Linking", %{op: :begin}, "owner") == {:error, :invalid_request}
   end
 
   test "reports unsupported for adapters without the callback" do

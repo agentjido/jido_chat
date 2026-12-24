@@ -140,9 +140,10 @@ These functions build Signals for the caller to dispatch.
 
 `Jido.Chat.execute/3` and the convenience functions still return
 `{:ok, completion_signal}`. `execute/3` accepts only `options: private_keyword_options`
-and `timeout: milliseconds_or_infinity`. The lower-level `send_message/3` uses
-these same execution options and requires `request_id` in its data map. The eleven
-main helpers generate that ID when omitted.
+and `timeout: milliseconds_or_infinity`. The lower-level `send_message/3` takes
+string-keyed request data and accepts `:options`, `:signal_options`, and
+`:timeout`, validated as for the helpers. It and the eleven main helpers generate
+`request_id` when it is omitted.
 
 `Action.authoring_contract/0` exposes the request and completion data schemas used by native
 execution. Signal envelopes are validated at the SDK and Plugin boundaries.
@@ -293,6 +294,13 @@ Jido.Chat.Delivery.new(client, delivery_id, signals)
 Jido.Chat.Delivery.validate(client, delivery)
 ```
 
+Media in Signal data can carry `audio_role`: `"voice_note"` for a recorded voice
+message or `"audio_file"` for an uploaded audio file, which can share a media
+type such as `audio/ogg`. It is absent when the provider does not say. In
+`MessageReceived`, `media` holds the received message's own attachments and
+`reply_context.media` the quoted message's, so a text reply to a voice note has
+empty `media` and the voice note in `reply_context.media`.
+
 Normalization validates the whole delivery. It does not acknowledge input,
 publish Signals, retain history, or check for repeated deliveries. Only facts
 declared by `event_definitions(client)` are admitted. An adapter can declare
@@ -304,7 +312,8 @@ Use the configured catalog to decode them.
 `normalize/3` errors are `Jido.Chat.Errors.Contract` values. `:invalid_delivery`
 means the adapter returned something other than a Delivery or an error, or the
 Delivery failed validation. `:adapter_failure` means the adapter returned its
-own error or raised; the input may be valid, so the host can retry it.
+own error or raised. A returned error can be transient, so a retry may succeed;
+a raise is an adapter defect, and retrying the same input repeats it.
 
 Telegram admits `MessageReceived`, `MessageUpdated`, `ReactionAdded`,
 `ReactionRemoved`, `ActionReceived`, `MembershipChanged`, `SlashCommandReceived`,
@@ -621,7 +630,7 @@ schema and declared capabilities determine which operations are available.
 | Module | Public functions |
 | --- | --- |
 | `Jido.Chat` | `actions/0,1`, `add_reaction/4,5`, `capabilities/1`, `catalog/0,1`, `create_thread/3,4`, `delete_message/3,4`, `download_file/2,3`, `edit_message/4,5`, `emoji/1,2`, `event_definitions/0,1`, `execute/2,3`, `fetch_metadata/2,3`, `normalize/2,3`, `operations/0,1`, `remove_reaction/4,5`, `send_message/2,3`, `send_text/3,4`, `start_typing/2,3`, `stream_text/3,4`, `send_file/3,4`, `signal_definitions/0,1` |
-| `Jido.Chat.Adapter` | `__using__/1`, `capabilities/1`, `event_definitions/1`, `operations/1`, `render_card/1,2`, `render_markdown/1,2`, `render_modal/1,2`, `render_stream/1`, `validate_capabilities/1` |
+| `Jido.Chat.Adapter` | `__using__/1`, `authenticate/3,4`, `capabilities/1`, `core_operation/1`, `event_definitions/1`, `native_capabilities/1`, `operations/1`, `render_card/1,2`, `render_markdown/1,2`, `render_modal/1,2`, `render_stream/1`, `validate_capabilities/1` |
 | `Jido.Chat.AdapterTestKit` | `__using__/1`, `supported?/2` |
 | `Jido.Chat.AdapterTestKit.Assertions` | `assert_capability_coherence/1`, `assert_delivery/2`, `assert_json_round_trip/1,2`, `assert_operation_success/1,2`, `assert_operation_failure/1,2`, `assert_unsupported_operations/1` |
 | `Jido.Chat.AdapterTestKit.Factories` | `message_received/1,2`, `operation_request/2,3`, `request/2` |

@@ -89,12 +89,17 @@ defmodule Jido.Chat.Adapter do
   @doc """
   Returns a capability map for every core operation: those in `native` are
   `:native` and the rest `:unsupported`. Adapters use it in `capabilities/0`.
+  Raises `ArgumentError` for a name that is not a core operation, so a typo
+  cannot silently mark an operation unsupported.
   """
   @spec native_capabilities([atom()]) :: capabilities()
   def native_capabilities(native) when is_list(native) do
-    Map.new(Definitions.definitions(), fn %Operation{capability: operation} ->
-      {operation, if(operation in native, do: :native, else: :unsupported)}
-    end)
+    operations = Enum.map(Definitions.definitions(), & &1.capability)
+
+    case native -- operations do
+      [] -> Map.new(operations, &{&1, if(&1 in native, do: :native, else: :unsupported)})
+      unknown -> raise ArgumentError, "unknown core operations: #{inspect(unknown)}"
+    end
   end
 
   @doc """
@@ -120,7 +125,7 @@ defmodule Jido.Chat.Adapter do
   @spec authenticate(module(), authentication_request(), term(), keyword()) :: authentication_result()
   def authenticate(adapter, request, owner_id, opts \\ []) do
     cond do
-      is_nil(owner_id) or not (is_list(opts) and Keyword.keyword?(opts)) or
+      not is_atom(adapter) or is_nil(owner_id) or not (is_list(opts) and Keyword.keyword?(opts)) or
           not valid_authentication_request?(request) ->
         {:error, :invalid_request}
 

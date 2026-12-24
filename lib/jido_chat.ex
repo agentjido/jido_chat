@@ -115,6 +115,11 @@ defmodule Jido.Chat do
   Options are `:options` for private adapter options and `:timeout` for the
   execution deadline in milliseconds or `:infinity` (the default). Only one
   attempt is made. A deadline failure has an unknown provider outcome.
+
+  A well-formed request type that the client does not declare, such as a
+  Discord-only request sent to a Telegram client, returns
+  `{:error, %Jido.Chat.Errors.Contract{code: :unsupported}}`. A Signal that is
+  not a request returns `:invalid_request`.
   """
   @spec execute(Jido.Chat.Client.t(), Jido.Signal.t(), keyword()) :: {:ok, Jido.Signal.t()} | {:error, term()}
   def execute(client, request, opts \\ [])
@@ -128,16 +133,19 @@ defmodule Jido.Chat do
   def execute(%Jido.Chat.Client{}, %Jido.Signal{}, _opts), do: Policy.error(:invalid_options)
   def execute(_, _, _), do: Jido.Chat.Signal.Policy.error(:invalid_request)
 
-  # A well-formed request whose type the client does not declare is unsupported,
-  # not invalid: the same Signal can be valid for another provider.
+  # A well-formed request (a `.command.` or `.query.` type) that the client does
+  # not declare is unsupported, not invalid: another provider can accept it. Any
+  # other Signal, such as an event or a completion, is not a request.
   defp run(client, request, private, timeout) do
     with {:ok, request} <- Policy.prepare(request) do
       case Enum.find(Definitions.for_client(client), &(&1.request.type() == request.type)) do
         %Operation{} = operation -> run_operation(operation, client, request, private, timeout)
-        nil -> Policy.error(:unsupported)
+        nil -> if request?(request.type), do: Policy.error(:unsupported), else: Policy.error(:invalid_request)
       end
     end
   end
+
+  defp request?(type), do: type =~ ~r/\.(command|query)\.[a-z0-9_]+$/
 
   defp run_operation(operation, client, request, private, timeout) do
     case Jido.Exec.run(operation.action, request.data, %{client: client, signal: request, options: private},
@@ -156,8 +164,9 @@ defmodule Jido.Chat do
   end
 
   # The one validator for execution options. `allowed` lists the accepted keys;
-  # `:options` must be a keyword list and `:timeout` a non-negative integer or
-  # `:infinity`. Keys may not repeat.
+  # `:options` must be a keyword list, `:timeout` a non-negative integer or
+  # `:infinity`, and `:signal_options` valid Signal constructor options. Keys may
+  # not repeat.
   defp execution_options(opts, allowed) do
     with true <- Keyword.keyword?(opts),
          true <- Keyword.keys(opts) -- allowed == [],
@@ -437,7 +446,8 @@ defmodule Jido.Chat do
   Errors are `Jido.Chat.Errors.Contract` values. `:invalid_delivery` means the
   adapter returned something other than a Delivery or an error, or the Delivery
   failed validation. `:adapter_failure` means the adapter returned an error of
-  its own or raised; the input may be valid, so the host can retry it. An
+  its own or raised. A returned error can be transient, so a retry may succeed;
+  a raise is an adapter defect, and retrying the same input repeats it. An
   adapter's own Contract error is returned unchanged.
   """
   @spec normalize(Jido.Chat.Client.t(), term(), keyword()) :: {:ok, Jido.Chat.Delivery.t()} | {:error, term()}
@@ -455,7 +465,8 @@ defmodule Jido.Chat do
   def normalize(%Jido.Chat.Client{}, _input, _opts), do: Policy.error(:invalid_options)
   def normalize(_, _, _), do: Jido.Chat.Signal.Policy.error(:invalid_client)
 
-  # Only the adapter call is guarded, so a defect in Delivery validation still raises.
+  # Guard only the adapter call, so an adapter error or raise is told apart from
+  # a Delivery that fails validation.
   defp adapter_normalize(client, input, opts) do
     client.adapter.normalize(client, input, opts)
   rescue

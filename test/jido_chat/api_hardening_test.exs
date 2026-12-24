@@ -258,7 +258,30 @@ defmodule Jido.Chat.APIHardeningTest do
 
     assert {:error, %Chat.Errors.Contract{code: :unsupported}} = Chat.execute(client, request)
     assert {:error, %Chat.Errors.Contract{code: :invalid_request}} = Chat.execute(client, :not_a_signal)
+
+    event =
+      Jido.Chat.Signal.Policy.new!(Jido.Chat.Signal.MessageReceived, %{
+        "item_id" => "item-1",
+        "delivery_id" => "delivery-1",
+        "room_id" => "room",
+        "message_id" => "m1",
+        "sender" => %{"id" => "user-1"},
+        "text" => "Hello"
+      })
+
+    assert {:error, %Chat.Errors.Contract{code: :invalid_request}} = Chat.execute(client, event)
+
+    other = Jido.Signal.new!("com.example.not_a_request", %{}, source: client.source)
+    assert {:error, %Chat.Errors.Contract{code: :invalid_request}} = Chat.execute(client, other)
     refute_receive :unexpected_provider_call
+  end
+
+  test "native capabilities reject a name that is not a core operation" do
+    assert Jido.Chat.Adapter.native_capabilities([:send_message]).send_message == :native
+
+    assert_raise ArgumentError, ~r/send_mesage/, fn ->
+      Jido.Chat.Adapter.native_capabilities([:send_mesage])
+    end
   end
 
   defmodule NormalizeFailure do
