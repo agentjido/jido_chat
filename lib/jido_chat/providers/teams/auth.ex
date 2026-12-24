@@ -7,6 +7,8 @@ defmodule Jido.Chat.Teams.Auth do
   adapter uses that tenant's endpoint. See `token_url/1`.
   """
 
+  alias Jido.Chat.Providers.Dependencies
+
   @default_token_url "https://login.microsoftonline.com/botframework.com/oauth2/v2.0/token"
   @default_scope "https://api.botframework.com/.default"
   # A tenant ID is a GUID or a DNS domain; the length check is a soft validation.
@@ -18,7 +20,8 @@ defmodule Jido.Chat.Teams.Auth do
   @doc "Requests a Bot Connector access token with client credentials."
   @spec fetch_token(keyword()) :: {:ok, map()} | {:error, term()}
   def fetch_token(opts) when is_list(opts) do
-    with {:ok, app_id} <- credential(opts, :app_id),
+    with :ok <- Dependencies.teams(),
+         {:ok, app_id} <- credential(opts, :app_id),
          {:ok, app_password} <- credential(opts, :app_password),
          {:ok, token_url} <- token_url(opts) do
       req = Keyword.get(opts, :req, Req)
@@ -75,7 +78,10 @@ defmodule Jido.Chat.Teams.Auth do
     end
   end
 
-  @doc "Returns an adapter credential from direct or nested options."
+  @doc """
+  Returns an adapter credential from direct options, the nested `:credentials`
+  map, or `config :jido_chat, Jido.Chat.Teams`, in that order.
+  """
   @spec credential(keyword(), atom()) :: {:ok, String.t()} | {:error, term()}
   def credential(opts, key) when is_list(opts) do
     case credential_value(opts, key) do

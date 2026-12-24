@@ -21,7 +21,7 @@ defmodule Jido.Chat.Teams.Transport.ReqClientTest do
   end
 
   setup do
-    TokenCache.clear()
+    start_supervised!(TokenCache)
     Process.put(:test_pid, self())
     Process.delete(:responses)
     :ok

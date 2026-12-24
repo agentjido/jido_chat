@@ -14,7 +14,7 @@ defmodule Jido.Chat.Teams.AuthTest do
   end
 
   setup do
-    TokenCache.clear()
+    start_supervised!(TokenCache)
     Process.put(:test_pid, self())
     :ok
   end

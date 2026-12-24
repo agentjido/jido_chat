@@ -4,15 +4,52 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
 
   Verification covers the RSA signature, algorithm, issuer, audience, token
   lifetime, and the `serviceUrl` claim, which must equal the Activity
-  `serviceUrl` apart from a trailing slash.
+  `serviceUrl` apart from a trailing slash. It needs the optional `:jose` and
+  `:req` dependencies.
+
+  ## Options
+
+    * `:app_id` - the bot's Microsoft App ID, the expected audience. The
+      credential aliases of `Jido.Chat.Teams.Auth.credential/2` apply.
+    * `:jwks` - signing keys to use instead of fetching them, as a list or a
+      JWKS document.
+    * `:openid_keys_url` - the signing key endpoint (default
+      `"https://login.botframework.com/v1/.well-known/keys"`).
+    * `:openid_cache_seconds` - how long cached keys stay valid (default 6 hours).
+    * `:openid_refetch_seconds` - the shortest time between two fetches caused
+      by an unknown key ID (default 60).
+    * `:issuer` - the expected issuer (default `"https://api.botframework.com"`).
+    * `:clock_skew_seconds` - allowed clock skew for `exp` and `nbf` (default 300).
+    * `:now` - the current Unix time, for tests.
+    * `:req` - the HTTP client module (default `Req`), for tests.
+
+  ## Key cache
+
+  Add `Jido.Chat.Teams.Auth.JwtVerifier` to a supervision tree to cache the
+  signing keys. Without it, each verification fetches them. A token signed with
+  a key ID that the cached keys do not contain fetches the keys again, at most
+  once per `:openid_refetch_seconds` for each key endpoint, so a rotated key is
+  accepted before the cache expires.
   """
 
+  alias Jido.Chat.Providers.Dependencies
   alias Jido.Chat.Teams.Auth
+  alias Jido.Chat.Teams.Auth.Table
+
   @default_issuer "https://api.botframework.com"
   @default_keys_url "https://login.botframework.com/v1/.well-known/keys"
   @keys_table :jido_chat_teams_openid_keys_cache
   @default_cache_seconds 21_600
+  @refetch_interval_seconds 60
   @default_clock_skew_seconds 300
+
+  @doc "Returns a child specification for the process that owns the signing key cache."
+  @spec child_spec(keyword()) :: Supervisor.child_spec()
+  def child_spec(_opts \\ []), do: Table.child_spec(id: __MODULE__, table: @keys_table)
+
+  @doc "Starts the signing key cache process. Only one can run per node."
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(_opts \\ []), do: Table.start_link(table: @keys_table)
 
   @doc "Verifies an inbound webhook request."
   @spec verify(map(), keyword()) :: :ok | {:error, term()}
@@ -26,10 +63,12 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
   @doc "Verifies an inbound request and returns its JWT claims."
   @spec verify_with_claims(map(), keyword()) :: {:ok, map()} | {:error, term()}
   def verify_with_claims(request, opts \\ []) when is_map(request) do
-    with {:ok, token} <- bearer_token(request),
+    with :ok <- Dependencies.teams(),
+         {:ok, token} <- bearer_token(request),
          {:ok, app_id} <- Auth.credential(opts, :app_id),
-         {:ok, keys} <- signing_keys(opts),
-         {:ok, claims} <- verify_signature(token, keys),
+         kid = key_id(token),
+         {:ok, keys} <- signing_keys(kid, opts),
+         {:ok, claims} <- verify_signature(token, kid, keys),
          :ok <-
            validate_claims(claims, request[:payload] || request["payload"] || %{}, app_id, opts) do
       {:ok, claims}
@@ -38,11 +77,7 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
 
   @doc false
   @spec clear_cache() :: :ok
-  def clear_cache do
-    ensure_table()
-    :ets.delete_all_objects(@keys_table)
-    :ok
-  end
+  def clear_cache, do: Table.clear(@keys_table)
 
   defp bearer_token(request) do
     headers = request[:headers] || request["headers"] || %{}
@@ -62,32 +97,54 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
     end
   end
 
-  defp signing_keys(opts) do
+  defp signing_keys(kid, opts) do
     case Keyword.get(opts, :jwks) do
       %{"keys" => keys} when is_list(keys) -> {:ok, keys}
       %{keys: keys} when is_list(keys) -> {:ok, keys}
       keys when is_list(keys) -> {:ok, keys}
-      _other -> cached_signing_keys(opts)
+      _other -> cached_signing_keys(kid, opts)
     end
   end
 
-  defp cached_signing_keys(opts) do
-    ensure_table()
+  defp cached_signing_keys(kid, opts) do
     url = Keyword.get(opts, :openid_keys_url, @default_keys_url)
     now = System.system_time(:second)
 
-    case :ets.lookup(@keys_table, url) do
-      [{^url, keys, expires_at}] when expires_at > now ->
-        {:ok, keys}
+    case Table.lookup(@keys_table, url) do
+      [{^url, keys, expires_at, fetched_at}] when expires_at > now ->
+        refetch_seconds = Keyword.get(opts, :openid_refetch_seconds, @refetch_interval_seconds)
+
+        if known_key?(keys, kid) or now - fetched_at < refetch_seconds,
+          do: {:ok, keys},
+          else: refresh_signing_keys(url, now, opts)
 
       _other ->
-        with {:ok, keys} <- fetch_signing_keys(url, opts) do
-          cache_seconds = Keyword.get(opts, :openid_cache_seconds, @default_cache_seconds)
-          true = :ets.insert(@keys_table, {url, keys, now + cache_seconds})
-          {:ok, keys}
-        end
+        refresh_signing_keys(url, now, opts)
     end
   end
+
+  defp refresh_signing_keys(url, now, opts) do
+    with {:ok, keys} <- fetch_signing_keys(url, opts) do
+      cache_seconds = Keyword.get(opts, :openid_cache_seconds, @default_cache_seconds)
+      :ok = Table.insert(@keys_table, {url, keys, now + cache_seconds, now})
+      {:ok, keys}
+    end
+  end
+
+  defp known_key?(_keys, nil), do: true
+  defp known_key?(keys, kid), do: Enum.any?(keys, &(jwk_id(&1) == kid))
+
+  defp key_id(token) do
+    case JOSE.JWT.peek_protected(token) do
+      %JOSE.JWS{fields: %{"kid" => kid}} when is_binary(kid) and kid != "" -> kid
+      _other -> nil
+    end
+  rescue
+    _exception -> nil
+  end
+
+  defp jwk_id(key) when is_map(key), do: key["kid"] || key[:kid]
+  defp jwk_id(_key), do: nil
 
   defp fetch_signing_keys(url, opts) do
     req = Keyword.get(opts, :req, Req)
@@ -109,8 +166,15 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
     end
   end
 
-  defp verify_signature(token, keys) do
-    Enum.find_value(keys, {:error, :invalid_signature}, fn key ->
+  # A token names its key; other keys are tried only when none has that ID.
+  defp verify_signature(token, kid, keys) do
+    candidates =
+      case Enum.filter(keys, &(is_binary(kid) and jwk_id(&1) == kid)) do
+        [] -> keys
+        matching -> matching
+      end
+
+    Enum.find_value(candidates, {:error, :invalid_signature}, fn key ->
       try do
         case JOSE.JWT.verify_strict(JOSE.JWK.from_map(key), ["RS256"], token) do
           {true, %JOSE.JWT{fields: claims}, _jws} when is_map(claims) -> {:ok, claims}
@@ -173,18 +237,4 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
     do: Map.get(map, "serviceUrl") || Map.get(map, :serviceUrl)
 
   defp map_get(_map, _key), do: nil
-
-  defp ensure_table do
-    case :ets.whereis(@keys_table) do
-      :undefined ->
-        try do
-          :ets.new(@keys_table, [:named_table, :public, :set, read_concurrency: true])
-        rescue
-          ArgumentError -> @keys_table
-        end
-
-      table ->
-        table
-    end
-  end
 end

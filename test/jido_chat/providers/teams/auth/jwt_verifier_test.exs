@@ -1,5 +1,5 @@
 defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   alias Jido.Chat.Teams.Auth.JwtVerifier
 
@@ -145,6 +145,7 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
   end
 
   test "fetches signing keys once and serves later requests from the cache", ctx do
+    start_supervised!(JwtVerifier)
     Process.put(:test_pid, self())
     Process.put(:keys_response, {:ok, %Req.Response{status: 200, body: %{"keys" => ctx.jwks}}})
     url = "https://keys.test/#{System.unique_integer([:positive])}"
@@ -181,6 +182,63 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
     end
   end
 
+  test "fetches the keys again when the token names a key the cache does not hold", ctx do
+    start_supervised!(JwtVerifier)
+    Process.put(:test_pid, self())
+    rotated = JOSE.JWK.generate_key({:rsa, 2048})
+    {_info, rotated_public} = JOSE.JWK.to_public_map(rotated)
+    rotated_public = Map.merge(rotated_public, %{"kid" => "rotated-key", "alg" => "RS256"})
+    url = "https://keys.test/#{System.unique_integer([:positive])}"
+    opts = [app_id: @app_id, now: @now, req: FakeReq, openid_keys_url: url, openid_refetch_seconds: 0]
+
+    Process.put(:keys_response, {:ok, %Req.Response{status: 200, body: %{"keys" => ctx.jwks}}})
+    assert :ok = JwtVerifier.verify(request(token(ctx.private_key, valid_claims())), opts)
+    assert_received {:keys_request, ^url}
+
+    Process.put(
+      :keys_response,
+      {:ok, %Req.Response{status: 200, body: %{"keys" => [rotated_public | ctx.jwks]}}}
+    )
+
+    rotated_request = request(token(rotated, valid_claims(), "rotated-key"))
+    assert :ok = JwtVerifier.verify(rotated_request, opts)
+    assert_received {:keys_request, ^url}
+
+    assert :ok = JwtVerifier.verify(rotated_request, opts)
+    assert :ok = JwtVerifier.verify(request(token(ctx.private_key, valid_claims())), opts)
+    refute_received {:keys_request, _}
+  end
+
+  test "limits refetches caused by unknown key IDs", ctx do
+    start_supervised!(JwtVerifier)
+    Process.put(:test_pid, self())
+    Process.put(:keys_response, {:ok, %Req.Response{status: 200, body: %{"keys" => ctx.jwks}}})
+    url = "https://keys.test/#{System.unique_integer([:positive])}"
+    opts = [app_id: @app_id, now: @now, req: FakeReq, openid_keys_url: url]
+
+    assert :ok = JwtVerifier.verify(request(token(ctx.private_key, valid_claims())), opts)
+    assert_received {:keys_request, ^url}
+
+    unknown = request(token(JOSE.JWK.generate_key({:rsa, 2048}), valid_claims(), "unknown-key"))
+    assert {:error, :invalid_signature} = JwtVerifier.verify(unknown, opts)
+    refute_received {:keys_request, _}
+  end
+
+  test "fetches the keys on every verification without the cache process", ctx do
+    Process.put(:test_pid, self())
+    Process.put(:keys_response, {:ok, %Req.Response{status: 200, body: %{"keys" => ctx.jwks}}})
+    url = "https://keys.test/#{System.unique_integer([:positive])}"
+    opts = [app_id: @app_id, now: @now, req: FakeReq, openid_keys_url: url]
+    request = request(token(ctx.private_key, valid_claims()))
+
+    assert :ets.whereis(:jido_chat_teams_openid_keys_cache) == :undefined
+    assert :ok = JwtVerifier.verify(request, opts)
+    assert :ok = JwtVerifier.verify(request, opts)
+    assert_received {:keys_request, ^url}
+    assert_received {:keys_request, ^url}
+    assert :ok = JwtVerifier.clear_cache()
+  end
+
   defp valid_claims do
     %{
       "iss" => "https://api.botframework.com",
@@ -191,9 +249,9 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
     }
   end
 
-  defp token(private_key, claims) do
+  defp token(private_key, claims, kid \\ "test-key") do
     private_key
-    |> JOSE.JWT.sign(%{"alg" => "RS256", "kid" => "test-key"}, claims)
+    |> JOSE.JWT.sign(%{"alg" => "RS256", "kid" => kid}, claims)
     |> JOSE.JWS.compact()
     |> elem(1)
   end
