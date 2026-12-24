@@ -18,16 +18,14 @@ defmodule Jido.Chat.Slack.Adapter do
 
   @impl true
   def capabilities do
-    Map.new(Jido.Chat.Operations.Definitions.all(), fn {_, {_, operation, _, _, _}} ->
-      {operation, if(operation in @native, do: :native, else: :unsupported)}
-    end)
+    Jido.Chat.Adapter.native_capabilities(@native)
   end
 
   @impl true
   def invoke(client, request, opts) do
-    case Jido.Chat.Operations.Definitions.lookup(request.type) do
-      {_, operation, _, _, _} -> Operations.invoke(operation, client, request, opts)
-      _ -> {:error, {:not_attempted, :unsupported}}
+    case Jido.Chat.Adapter.core_operation(request.type) do
+      nil -> {:error, {:not_attempted, :unsupported}}
+      operation -> Operations.invoke(operation, client, request, opts)
     end
   end
 

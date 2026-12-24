@@ -48,6 +48,29 @@ defmodule Jido.Chat.Adapter do
       else: Jido.Chat.event_definitions()
   end
 
+  @doc """
+  Returns a capability map for every core operation: those in `native` are
+  `:native` and the rest `:unsupported`. Adapters use it in `capabilities/0`.
+  """
+  @spec native_capabilities([atom()]) :: capabilities()
+  def native_capabilities(native) when is_list(native) do
+    Map.new(Definitions.definitions(), fn %Operation{capability: operation} ->
+      {operation, if(operation in native, do: :native, else: :unsupported)}
+    end)
+  end
+
+  @doc """
+  Returns the core operation that a request Signal type names, or `nil` for a
+  type that is not a core request. Adapters use it to dispatch in `invoke/3`.
+  """
+  @spec core_operation(String.t()) :: atom() | nil
+  def core_operation(type) do
+    case Definitions.lookup(type) do
+      {_, operation, _, _, _} -> operation
+      nil -> nil
+    end
+  end
+
   @doc "Returns explicit operation support. No fallback is inferred."
   @spec capabilities(module()) :: capabilities()
   def capabilities(adapter) do
@@ -56,7 +79,7 @@ defmodule Jido.Chat.Adapter do
         declared = adapter.capabilities()
 
         operations =
-          Map.new(Definitions.all(), fn {_, {_, operation, _, _, _}} ->
+          Map.new(Definitions.definitions(), fn %Operation{capability: operation} ->
             {operation, Map.get(declared, operation, :unsupported)}
           end)
 

@@ -106,7 +106,9 @@ defmodule Jido.Chat.PublicAPI.CoreTest do
     @optional_callbacks event_definitions: 0
     @optional_callbacks operation_definitions: 0
     @spec capabilities(module()) :: capabilities()
+    @spec core_operation(String.t()) :: atom() | nil
     @spec event_definitions(module()) :: [module()]
+    @spec native_capabilities([atom()]) :: capabilities()
     @spec operations(module()) :: [{module(), module()}]
     @spec render_card(term(), keyword()) :: map()
     @spec render_markdown(term(), keyword()) :: String.t()

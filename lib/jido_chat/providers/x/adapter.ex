@@ -2,7 +2,6 @@ defmodule Jido.Chat.X.Adapter do
   @moduledoc "Stateless X Direct Messages adapter for Jido Chat."
   use Jido.Chat.Adapter
 
-  alias Jido.Chat.Operations.Definitions
   alias Jido.Chat.X.{Normalizer, Operations, Transport.XdkClient}
 
   @native ~w(send_message delete_message fetch_message fetch_messages open_dm)a
@@ -20,16 +19,14 @@ defmodule Jido.Chat.X.Adapter do
 
   @impl true
   def capabilities do
-    Map.new(Definitions.all(), fn {_, {_, operation, _, _, _}} ->
-      {operation, if(operation in @native, do: :native, else: :unsupported)}
-    end)
+    Jido.Chat.Adapter.native_capabilities(@native)
   end
 
   @impl true
   def invoke(client, request, opts) do
-    case Definitions.lookup(request.type) do
-      {_, operation, _, _, _} -> Operations.invoke(operation, client, request, opts)
-      _ -> {:error, {:not_attempted, :unsupported}}
+    case Jido.Chat.Adapter.core_operation(request.type) do
+      nil -> {:error, {:not_attempted, :unsupported}}
+      operation -> Operations.invoke(operation, client, request, opts)
     end
   end
 

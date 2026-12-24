@@ -535,7 +535,17 @@
       "function"
     ],
     [
+      "core_operation",
+      1,
+      "function"
+    ],
+    [
       "event_definitions",
+      1,
+      "function"
+    ],
+    [
+      "native_capabilities",
       1,
       "function"
     ],
