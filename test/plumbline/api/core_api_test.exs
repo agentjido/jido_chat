@@ -89,6 +89,8 @@ defmodule Jido.Chat.PublicAPI.CoreTest do
   end
 
   public_api Jido.Chat.Adapter do
+    @callback authenticate(authentication_request(), owner_id :: term(), keyword()) ::
+                authentication_result()
     @callback capabilities() :: capabilities()
     @callback channel_type() :: atom()
     @callback default_transport() :: module()
@@ -98,13 +100,17 @@ defmodule Jido.Chat.PublicAPI.CoreTest do
     @callback normalize(Jido.Chat.Client.t(), term(), keyword()) ::
                 {:error, term()} | {:ok, Jido.Chat.Delivery.t()}
     @callback operation_definitions() :: [Jido.Chat.Operations.Definition.t()]
+    @function authenticate: 3
     @function render_card: 1
     @function render_markdown: 1
     @function render_modal: 1
     @macro __using__(keyword()) :: Macro.t()
+    @optional_callbacks authenticate: 3
     @optional_callbacks default_transport: 0
     @optional_callbacks event_definitions: 0
     @optional_callbacks operation_definitions: 0
+    @spec authenticate(module(), authentication_request(), term(), keyword()) ::
+            authentication_result()
     @spec capabilities(module()) :: capabilities()
     @spec core_operation(String.t()) :: atom() | nil
     @spec event_definitions(module()) :: [module()]
@@ -115,6 +121,20 @@ defmodule Jido.Chat.PublicAPI.CoreTest do
     @spec render_modal(term(), keyword()) :: map()
     @spec render_stream(Enumerable.t()) :: String.t() | nil
     @spec validate_capabilities(module()) :: :ok | {:error, Jido.Chat.Errors.Contract.t()}
+    @type authentication_request() ::
+            %{op: :begin}
+            | %{op: :cancel | :retry | :status, session: term()}
+            | %{op: :confirm, session: term(), account_id: String.t()}
+    @type authentication_response() :: %{
+            :phase => :authenticated | :cancelled | :challenge | :failed | :pending | :saved,
+            :session => term(),
+            optional(:challenge) => %{type: :qr, value: String.t(), expires_at: term()},
+            optional(:account) => %{external_id: String.t(), display_name: String.t() | nil},
+            optional(:receipt) => map(),
+            optional(:runtime_pending) => boolean(),
+            optional(:summary) => String.t()
+          }
+    @type authentication_result() :: {:error, atom()} | {:ok, authentication_response()}
     @type capabilities() :: %{optional(atom()) => :native | :unsupported}
   end
 
@@ -666,4 +686,7 @@ defmodule Jido.Chat.PublicAPI.CoreTest do
   internal(Jido.Chat.Value)
 
   internal(Jido.Chat.Wire)
+
+  public_api Mix.Tasks.JidoChat.Whatsapp.Pair do
+  end
 end

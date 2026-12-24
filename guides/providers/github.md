@@ -7,13 +7,13 @@ remove it when you move to v3.
 
 ## Install
 
-Jido Chat v3 is not on Hex yet. Add it from the `release/v3` branch, with Req
+Jido Chat v3 is not on Hex yet. Add it from the `main` branch, with Req
 for the default REST transport:
 
 ```elixir
 defp deps do
   [
-    {:jido_chat, github: "agentjido/jido_chat", branch: "release/v3"},
+    {:jido_chat, github: "agentjido/jido_chat", branch: "main"},
     {:req, "~> 0.7.1"}
   ]
 end

@@ -451,6 +451,36 @@ defmodule Jido.Chat.PublicAPI.ActionsTest do
     @spec validate_params(term()) :: {:error, term()} | {:ok, map()}
   end
 
+  public_api Jido.Chat.GitHub.OpenIssue do
+    @function datacontenttype: 0
+    @function dataschema: 0
+    @function default_source: 0
+    @function invoke: 3
+    @function new!: 0
+    @function new!: 1
+    @function new!: 2
+    @function new: 0
+    @function new: 1
+    @function new: 2
+    @function reply: 2
+    @function reply: 3
+    @function result_schema: 0
+    @function signal_definition: 0
+    @function signal_definitions: 0
+    @function type: 0
+    @function validate_data: 1
+    @function vsn: 0
+    @spec authoring_contract() :: map()
+    @spec description() :: String.t() | nil
+    @spec name() :: String.t()
+    @spec output_schema() :: Jido.Action.schema()
+    @spec run(map(), map()) :: Jido.Action.result()
+    @spec schema() :: Jido.Action.schema()
+    @spec validate_output(Jido.Action.Output.t() | map()) ::
+            {:error, Jido.Error.ValidationError.t()} | {:ok, Jido.Action.Output.t() | map()}
+    @spec validate_params(term()) :: {:error, term()} | {:ok, map()}
+  end
+
   public_api Jido.Chat.ListThreads do
     @function datacontenttype: 0
     @function dataschema: 0
@@ -724,6 +754,36 @@ defmodule Jido.Chat.PublicAPI.ActionsTest do
   end
 
   public_api Jido.Chat.SendMessage do
+    @function datacontenttype: 0
+    @function dataschema: 0
+    @function default_source: 0
+    @function invoke: 3
+    @function new!: 0
+    @function new!: 1
+    @function new!: 2
+    @function new: 0
+    @function new: 1
+    @function new: 2
+    @function reply: 2
+    @function reply: 3
+    @function result_schema: 0
+    @function signal_definition: 0
+    @function signal_definitions: 0
+    @function type: 0
+    @function validate_data: 1
+    @function vsn: 0
+    @spec authoring_contract() :: map()
+    @spec description() :: String.t() | nil
+    @spec name() :: String.t()
+    @spec output_schema() :: Jido.Action.schema()
+    @spec run(map(), map()) :: Jido.Action.result()
+    @spec schema() :: Jido.Action.schema()
+    @spec validate_output(Jido.Action.Output.t() | map()) ::
+            {:error, Jido.Error.ValidationError.t()} | {:ok, Jido.Action.Output.t() | map()}
+    @spec validate_params(term()) :: {:error, term()} | {:ok, map()}
+  end
+
+  public_api Jido.Chat.Slack.SendCard do
     @function datacontenttype: 0
     @function dataschema: 0
     @function default_source: 0

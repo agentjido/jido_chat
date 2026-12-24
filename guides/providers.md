@@ -1,6 +1,6 @@
 # Provider setup and migration
 
-Jido Chat includes the five adapters below. Add the dependencies for the
+Jido Chat includes the eight adapters below. Add the dependencies for the
 transport features your host uses.
 
 | Adapter | Feature | Add to the host's Mix dependencies |
@@ -13,6 +13,9 @@ transport features your host uses.
 | [Signal Messenger](providers/signal.md) | JSON-RPC | `{:req, "~> 0.7.1"}` and a running `signal-cli daemon --http` |
 | [Signal Messenger](providers/signal.md) | CLI | A host-installed `signal-cli` executable |
 | [X](providers/x.md) | Direct Messages | `{:xdk_elixir, "~> 1.0"}` and a host-owned XDK client |
+| [GitHub](providers/github.md) | Issues and pull request comments | `{:req, "~> 0.7.1"}` |
+| [Microsoft Teams](providers/teams.md) | Bot Framework | `{:req, "~> 0.7.1"}`, `{:jose, "~> 1.11"}` |
+| [WhatsApp](providers/whatsapp.md) | Linked device | `{:amarula, "~> 0.6.6"}` and host-started runtime (`Jido.Chat.WhatsApp.child_spec/1`) |
 
 For example, this local host uses the Telegram transport.
 
@@ -28,8 +31,8 @@ end
 
 Declare transport dependencies directly in the host so their versions have
 explicit constraints. Jido's current dependency graph already includes Req,
-Mint, and WebSockex. ExGram, Mint WebSocket, and XDK enter the graph when the
-host selects them.
+Mint, and WebSockex. ExGram, Mint WebSocket, XDK, JOSE, and Amarula enter the
+graph when the host selects them.
 
 Client construction, capability discovery, normalization, and webhook
 verification work without provider SDKs. A Client can use an injected transport
@@ -46,7 +49,8 @@ from your own HTTP server to `Jido.Chat.normalize/3`.
 
 1. Point the host's `:jido_chat` dependency to the consolidated source.
 2. Remove the corresponding `:jido_chat_telegram`, `:jido_chat_discord`,
-   `:jido_chat_slack`, `:jido_chat_signal`, or `:jido_chat_x` dependency in
+   `:jido_chat_slack`, `:jido_chat_signal`, `:jido_chat_x`, `:jido_chat_github`,
+   `:jido_chat_teams`, or `:jido_chat_whatsapp` dependency in
    the same edit. This gives Mix one owner for the adapter modules.
 3. Add the transport dependencies from the table. Run `mix deps.get`.
 4. Check outbound operations and the input path with your host's test transport
