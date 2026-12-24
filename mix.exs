@@ -86,7 +86,7 @@ defmodule Jido.Chat.MixProject do
 
       # Formatting, static checks, and documentation.
       {:sourceror, "~> 1.7", only: [:dev, :test], runtime: false},
-      {:plumbline, "~> 0.7.0", only: plumbline_envs(), runtime: false},
+      {:plumbline, "1.0.0-rc.1", only: plumbline_envs(), runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:doctor, "~> 0.21", only: [:dev, :test], runtime: false},
@@ -161,8 +161,59 @@ defmodule Jido.Chat.MixProject do
         "guides/providers/discord-operation-matrix.md",
         "guides/providers/slack.md",
         "guides/providers/signal.md",
-        "guides/providers/x.md"
+        "guides/providers/x.md",
+        "guides/architecture.md",
+        "guides/public_signal_migration.md"
+      ],
+      groups_for_extras: [
+        Guides: ~r"^guides/[^/]+\.md$",
+        Providers: ~r"^guides/providers/"
+      ],
+      groups_for_modules: [
+        "Client and SDK": [
+          Jido.Chat,
+          Jido.Chat.Client,
+          Jido.Chat.Adapter,
+          Jido.Chat.Delivery,
+          Jido.Chat.AI,
+          Jido.Chat.Error,
+          Jido.Chat.Errors,
+          Jido.Chat.Errors.Contract,
+          Jido.Chat.Errors.Validation,
+          Jido.Chat.Operations.Definition
+        ],
+        "Portable Values": [
+          Jido.Chat.Actor,
+          Jido.Chat.Content,
+          Jido.Chat.FileSource,
+          Jido.Chat.IdentitySource,
+          Jido.Chat.Media,
+          Jido.Chat.Message,
+          Jido.Chat.Post,
+          Jido.Chat.Principal,
+          Jido.Chat.ResourceRef
+        ],
+        "Identity and Authorization": ~r/^Jido\.Chat\.(IdentityProvider|Authorizer)(\.|$)/,
+        "Agent Plugin and Sensor": ~r/^Jido\.Chat\.(Plugin|Sensor)(\.|$)/,
+        "Telegram Provider": ~r/^Jido\.Chat\.Telegram(\.|$)/,
+        "Discord Provider": ~r/^Jido\.Chat\.Discord(\.|$)/,
+        "Slack Provider": ~r/^Jido\.Chat\.Slack(\.|$)/,
+        "Signal Messenger Provider": source_dir("providers/signal"),
+        "X Provider": ~r/^Jido\.Chat\.X(\.|$)/,
+        Actions: source_dir("operations"),
+        Signals: source_dir("signal"),
+        Rendering: source_dir("rendering"),
+        Runtime: ~r/^Jido\.Chat\.Runtime(\.|$)/,
+        "Adapter Test Kit": ~r/^Jido\.Chat\.AdapterTestKit(\.|$)/
       ]
     ]
+  end
+
+  # Groups the modules defined under lib/jido_chat/<dir>. Generated Actions have flat
+  # names, and the Signal Messenger provider shares the Jido.Chat.Signal prefix with
+  # core Signals, so the source file decides these groups.
+  defp source_dir(dir) do
+    fragment = "/lib/jido_chat/#{dir}/"
+    fn metadata -> String.contains?(to_string(metadata[:source_path]), fragment) end
   end
 end

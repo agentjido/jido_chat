@@ -1,3 +1,14 @@
+# Plumbline requires Elixir 1.20. Older test lanes do not load it, so the API
+# contracts in test/plumbline/api compile to nothing there.
+unless Code.ensure_loaded?(Plumbline.APICase) do
+  defmodule Plumbline.APICase do
+    @moduledoc false
+    defmacro __using__(_opts), do: quote(do: import(Plumbline.APICase))
+    defmacro public_api(_module, _block), do: nil
+    defmacro internal(_module), do: nil
+  end
+end
+
 ExUnit.start(
   exclude: [:live],
   assert_receive_timeout: 1_000,
