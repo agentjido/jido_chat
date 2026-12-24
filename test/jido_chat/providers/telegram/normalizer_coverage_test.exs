@@ -74,12 +74,14 @@ defmodule Jido.Chat.Telegram.NormalizerCoverageTest do
     assert [%{"kind" => "file", "media_type" => "application/x-tgsticker"}] = fact.data["media"]
   end
 
-  test "media with an empty provider file id makes the item a registered failure", %{binding: binding} do
-    [fact] = signals(binding, update(%{"document" => %{"file_id" => "", "file_name" => "missing-id.pdf"}}))
-    assert fact.type == "jido.chat.normalization.failed"
-    assert fact.data["code"] == "invalid_item"
-    assert fact.data["provider_kind"] == "message"
-    assert fact.data["room_id"] == "-123"
+  test "media with an empty or missing provider file id makes the item a registered failure", %{binding: binding} do
+    for document <- [%{"file_id" => "", "file_name" => "missing-id.pdf"}, %{"file_name" => "missing-id.pdf"}] do
+      [fact] = signals(binding, update(%{"document" => document}))
+      assert fact.type == "jido.chat.normalization.failed"
+      assert fact.data["code"] == "invalid_item"
+      assert fact.data["provider_kind"] == "message"
+      assert fact.data["room_id"] == "-123"
+    end
   end
 
   test "text mentions name the user and other entities are not mentions", %{binding: binding} do

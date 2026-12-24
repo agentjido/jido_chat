@@ -7,6 +7,7 @@ defmodule Jido.Chat.Runtime.Storage.Engine do
   alias Jido.Chat.Runtime.Storage.Outbox
 
   @statuses [:pending, :claimed, :submitted, :completed, :failed, :unknown]
+  @work_update_keys [:status, :last_error, :result, :lease_owner, :lease_expires_at]
 
   @type t :: %__MODULE__{
           links_local: map(),
@@ -107,18 +108,19 @@ defmodule Jido.Chat.Runtime.Storage.Engine do
   def command(state, {:update_work, id, expected_status, changes}) when is_map(changes) do
     with :ok <- valid_id(id),
          %{status: ^expected_status} = current <- Map.get(state.work, id),
-         next_status when not is_nil(next_status) <- Map.get(changes, :status),
-         true <- Outbox.valid_transition?(expected_status, next_status),
-         true <- Map.keys(changes) -- [:status, :last_error, :result, :lease_owner, :lease_expires_at] == [],
+         {:keys, []} <- {:keys, Map.keys(changes) -- @work_update_keys},
+         # Without a :status change the work keeps its current status.
+         next_status = Map.get(changes, :status, expected_status),
+         {:transition, true} <- {:transition, Outbox.valid_transition?(expected_status, next_status)},
          next = Map.merge(current, changes),
          :ok <- valid_work(next) do
       {:ok, next, %{state | work: Map.put(state.work, id, next)}}
     else
       nil -> {:error, :work_not_found}
       %{status: _status} -> {:error, :work_conflict}
-      false -> {:error, :invalid_work_transition}
+      {:keys, _unknown} -> {:error, :invalid_work_update}
+      {:transition, false} -> {:error, :invalid_work_transition}
       {:error, _reason} = error -> error
-      _other -> {:error, :invalid_work_update}
     end
   end
 

@@ -80,6 +80,27 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClientCoverageTest do
     assert :ok = Task.await(peer)
   end
 
+  test "the child spec starts a supervised, linked connection", ctx do
+    peer =
+      Task.async(fn ->
+        {socket, _headers} = accept(ctx.listener)
+        :ok = :gen_tcp.send(socket, <<0x81, 2, "hi">>)
+        assert {8, _} = read_client_frame(socket)
+        :gen_tcp.close(socket)
+      end)
+
+    spec = WebSockexClient.child_spec(url: ctx.url, owner: self(), headers: %{"x-trace" => "1"})
+    assert {:ok, supervisor} = Supervisor.start_link([spec], strategy: :one_for_one)
+    assert [{WebSockexClient, socket, :worker, _}] = Supervisor.which_children(supervisor)
+    assert {:links, links} = Process.info(socket, :links)
+    assert supervisor in links
+    assert_receive {:socket_mode, ^socket, :connected}
+    assert_receive {:socket_mode, ^socket, {:text, "hi"}}
+    assert :ok = WebSockexClient.close(socket)
+    assert :ok = Task.await(peer)
+    Supervisor.stop(supervisor)
+  end
+
   defp accept(listener) do
     {:ok, socket} = :gen_tcp.accept(listener, 2_000)
     {:ok, {:http_request, :GET, {:abs_path, "/socket"}, _}} = :gen_tcp.recv(socket, 0, 2_000)

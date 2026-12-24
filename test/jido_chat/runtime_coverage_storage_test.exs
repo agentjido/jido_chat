@@ -54,6 +54,18 @@ defmodule Jido.Chat.RuntimeCoverageStorageTest do
                Dets.update_work(storage, "work-1", :pending, %{status: :claimed, lease_owner: "node:1"})
 
       assert {:ok, %{status: :claimed, lease_owner: "node:1"}} = Dets.get_work(storage, "work-1")
+
+      # An update without :status keeps the current status instead of reporting missing work.
+      assert {:ok, %{status: :claimed, last_error: "busy"}} =
+               Dets.update_work(storage, "work-1", :claimed, %{last_error: "busy"})
+
+      assert {:error, :invalid_work_update} =
+               Dets.update_work(storage, "work-1", :claimed, %{status: :submitted, owner: "x"})
+
+      assert {:error, :invalid_work_transition} =
+               Dets.update_work(storage, "work-1", :claimed, %{status: :completed})
+
+      assert {:ok, %{status: :claimed, last_error: "busy"}} = Dets.get_work(storage, "work-1")
     end
 
     test "links reject invalid identity and conflicting provider mappings", %{storage: storage} do

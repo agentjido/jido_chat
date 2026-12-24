@@ -53,7 +53,9 @@ defmodule Jido.Chat.X.Normalizer do
     details = event_details(event)
 
     if message_event?(details) do
-      message_signal(client, delivery_id, event, details)
+      # A message the Signal schema rejects fails on its own, as other invalid items do.
+      with {:error, _reason} <- message_signal(client, delivery_id, event, details),
+           do: failure(client, delivery_id, event, index, "invalid", details.room_id)
     else
       failure(client, delivery_id, event, index, details.kind, details.room_id)
     end

@@ -285,9 +285,12 @@ defmodule Jido.Chat.PublicAPI.ProvidersTest do
 
   public_api Jido.Chat.Slack.SocketMode.WebSockexClient do
     @function connect: 2
+    @function start_link: 2
+    @spec child_spec(keyword()) :: Supervisor.child_spec()
     @spec close(term()) :: :ok | {:error, term()}
     @spec connect(String.t(), pid(), keyword()) :: {:error, term()} | {:ok, pid()}
     @spec send_text(term(), String.t()) :: :ok | {:error, term()}
+    @spec start_link(String.t(), pid(), keyword()) :: {:error, term()} | {:ok, pid()}
   end
 
   public_api Jido.Chat.Slack.SocketModeWorker do

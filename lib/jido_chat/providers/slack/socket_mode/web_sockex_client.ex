@@ -17,16 +17,26 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
   @spec connect(String.t(), pid(), keyword()) :: {:ok, pid()} | {:error, term()}
   def connect(url, owner, opts \\ [])
       when is_binary(url) and is_pid(owner) and is_list(opts) do
-    ws_opts =
-      opts
-      |> Keyword.drop([:headers])
-      |> Keyword.put_new(:async, true)
-      |> Keyword.put_new(:handle_initial_conn_failure, true)
-      |> maybe_put_extra_headers(normalize_headers(opts[:headers]))
-
     with :ok <- Dependencies.slack_socket() do
-      WebSockex.start(url, __MODULE__, %{owner: owner}, ws_opts)
+      WebSockex.start(url, __MODULE__, %{owner: owner}, socket_options(opts))
     end
+  end
+
+  @doc "Opens the same connection as `connect/3`, linked to the caller, for use under a supervisor."
+  @spec start_link(String.t(), pid(), keyword()) :: {:ok, pid()} | {:error, term()}
+  def start_link(url, owner, opts \\ [])
+      when is_binary(url) and is_pid(owner) and is_list(opts) do
+    with :ok <- Dependencies.slack_socket() do
+      WebSockex.start_link(url, __MODULE__, %{owner: owner}, socket_options(opts))
+    end
+  end
+
+  defp socket_options(opts) do
+    opts
+    |> Keyword.drop([:headers])
+    |> Keyword.put_new(:async, true)
+    |> Keyword.put_new(:handle_initial_conn_failure, true)
+    |> maybe_put_extra_headers(normalize_headers(opts[:headers]))
   end
 
   @doc "Sends one text frame on an open socket."
@@ -104,13 +114,17 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
   @spec code_change(term(), term(), term()) :: {:ok, term()}
   def code_change(_old_vsn, state, _extra), do: {:ok, state}
 
-  @doc false
-  @spec child_spec(term()) :: Supervisor.child_spec()
-  def child_spec(state), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [state]}}
+  @doc """
+  Returns a child specification that starts `start_link/3`.
 
-  @doc false
-  @spec child_spec(term(), term()) :: Supervisor.child_spec()
-  def child_spec(conn_info, state), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [conn_info, state]}}
+  Options are `:url`, `:owner`, and the `connect/3` options.
+  """
+  @spec child_spec(keyword()) :: Supervisor.child_spec()
+  def child_spec(opts) when is_list(opts) do
+    {url, opts} = Keyword.pop!(opts, :url)
+    {owner, opts} = Keyword.pop!(opts, :owner)
+    %{id: __MODULE__, start: {__MODULE__, :start_link, [url, owner, opts]}}
+  end
 
   defp normalize_headers(nil), do: []
 

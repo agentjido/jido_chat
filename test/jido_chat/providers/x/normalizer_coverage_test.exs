@@ -39,4 +39,18 @@ defmodule Jido.Chat.X.NormalizerCoverageTest do
     event = %{"id" => "m3", "sender_id" => "u1", "message_create" => "not-an-object"}
     assert {:error, %Contract{code: :invalid_delivery}} = Jido.Chat.normalize(client, event)
   end
+
+  test "a message the Signal schema rejects fails alone and keeps the rest of the batch", %{client: client} do
+    valid = %{"id" => "m4", "sender_id" => "u1", "text" => "hello", "dm_conversation_id" => "c1"}
+    invalid = %{"id" => "m5", "sender_id" => "u1", "text" => 42, "dm_conversation_id" => "c1"}
+
+    assert {:ok, delivery} = Jido.Chat.normalize(client, %{"data" => [valid, invalid]})
+    assert [received, failed] = delivery.signals
+    assert received.type == "jido.chat.message.received"
+    assert received.data["message_id"] == "m4"
+    assert failed.type == "jido.chat.normalization.failed"
+    assert failed.data["code"] == "invalid_item"
+    assert failed.data["item_index"] == 1
+    assert failed.data["room_id"] == "conversation:c1"
+  end
 end

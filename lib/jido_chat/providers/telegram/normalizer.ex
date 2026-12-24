@@ -322,12 +322,14 @@ defmodule Jido.Chat.Telegram.Normalizer do
       end
 
     entries = entries ++ [{sticker_kind, sticker, sticker_type}]
-    entries = Enum.uniq_by(entries, fn {_kind, value, _default} -> field(value, "file_id") end)
+    # Drop absent fields before de-duplicating, so a present item without a
+    # file_id is validated instead of merging with the absent ones.
+    entries =
+      entries
+      |> Enum.reject(fn {_kind, value, _default} -> is_nil(value) end)
+      |> Enum.uniq_by(fn {_kind, value, _default} -> field(value, "file_id") end)
 
     Enum.reduce_while(entries, {:ok, []}, fn
-      {_kind, nil, _default}, result ->
-        {:cont, result}
-
       {kind, value, default}, {:ok, acc} ->
         mime = media_type(field(value, "mime_type"), default)
         kind = media_kind(kind, mime)
