@@ -63,11 +63,12 @@ defmodule Jido.Chat.Signal.AdapterTest do
              )
 
     assert sent.data["result"]["reply_to_id"] == "1775999999"
-    assert sent.data["result"]["thread_id"] == "thread-1"
+    # Signal has no threads, so thread_id is neither forwarded nor echoed.
+    refute Map.has_key?(sent.data["result"], "thread_id")
 
     assert_received {:signal_send, _, _, "reply", opts}
     assert opts[:reply_to_id] == "1775999999"
-    assert opts[:thread_id] == "thread-1"
+    refute Keyword.has_key?(opts, :thread_id)
 
     source = %{"kind" => "file", "id" => "/tmp/report.txt"}
 

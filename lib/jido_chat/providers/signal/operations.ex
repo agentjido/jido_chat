@@ -31,11 +31,10 @@ defmodule Jido.Chat.Signal.Operations do
 
   defp call(_, _, _, _, _), do: {:error, {:not_attempted, :unsupported}}
 
+  # Signal has no threads: a group is its own room. A request's thread_id is
+  # accepted for portability but is neither sent to the transport nor echoed.
   defp send_message(client, room_id, text, data, account, opts) do
-    opts =
-      opts
-      |> optional(:reply_to_id, data["reply_to_id"])
-      |> optional(:thread_id, data["thread_id"])
+    opts = optional(opts, :reply_to_id, data["reply_to_id"])
 
     with {:ok, raw} <- client.transport.send_message(account, room_id, text, opts) do
       result =
@@ -46,7 +45,6 @@ defmodule Jido.Chat.Signal.Operations do
           "status" => "sent"
         }
         |> optional("reply_to_id", data["reply_to_id"])
-        |> optional("thread_id", data["thread_id"])
 
       case Zoi.parse(Signal.Schemas.result(:message), result) do
         {:ok, checked} -> {:ok, checked}
