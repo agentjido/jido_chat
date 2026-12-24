@@ -278,10 +278,7 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
         {:noreply, wait_for_storage(state)}
 
       healthy?(state) ->
-        case handle_event(event, data, state) do
-          {:stop, reason, next} -> {:stop, reason, next}
-          next -> {:noreply, next}
-        end
+        {:noreply, handle_event(event, data, state)}
 
       true ->
         stop_connection(state)
