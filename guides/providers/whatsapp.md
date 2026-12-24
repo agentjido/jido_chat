@@ -143,7 +143,10 @@ download URLs.
 
 A `:lifecycle_mfa` callback receives sanitized connection status maps with
 `category: :connection_lifecycle` and a `presentation`. It is not a chat Signal
-path.
+path. After a managed storage outage the worker reconnects once storage is
+ready; if that connect fails it reports `:error` with `status: :failed` and
+does not retry, because repeated linked-device connects risk an account ban.
+Call `ConnectionWorker.reconnect/1` to try again.
 
 ## Storage
 

@@ -12,7 +12,9 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
   account name without enabling history synchronization. Its deadline defaults
   to 2,500 ms (`:identity_timeout_ms`, allowed range 1..5,000).
   Managed storage outages pause the connection and retry readiness without
-  terminating the worker or consuming the host supervisor restart budget.
+  terminating the worker or consuming the host supervisor restart budget. Once
+  storage is ready, a failed connect sets `status: :failed`, sends an `:error`
+  lifecycle event and is not retried; call `reconnect/1`.
   Lifecycle actions never become chat messages. See the WhatsApp provider guide.
   """
 
@@ -327,10 +329,19 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
   def handle_info({:DOWN, _, :process, pid, _}, %{storage_token: {pid, _}} = state),
     do: {:noreply, wait_for_storage(state)}
 
+  # Storage is ready again but the connection failed: stop here as `reconnect/1`
+  # does. Retrying would repeat linked-device connects, which risks an account ban.
   def handle_info({:retry_storage, token}, %{storage_retry: token} = state) do
-    case connect_with_storage(%{state | storage_retry: nil, storage_retry_timer: nil}) do
-      {:ok, next} -> {:noreply, next}
-      {:stop, _} -> {:noreply, wait_for_storage(state)}
+    state = %{state | storage_retry: nil, storage_retry_timer: nil}
+
+    case connect_with_storage(state) do
+      {:ok, next} ->
+        {:noreply, next}
+
+      {:stop, _} ->
+        next = %{state | status: :failed}
+        notify(next, :error)
+        {:noreply, next}
     end
   end
 
