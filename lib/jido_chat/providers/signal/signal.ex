@@ -34,6 +34,27 @@ defmodule Jido.Chat.Signal do
   @spec adapter() :: module()
   def adapter, do: Adapter
 
+  @doc "Returns the polling Source module."
+  @spec source() :: module()
+  def source, do: Jido.Chat.Signal.Source
+
+  @doc "Returns native Signal Actions. Signal has none; core Actions are in `Jido.Chat.actions/0`."
+  @spec actions() :: [module()]
+  def actions, do: []
+
+  @doc "Returns native Signal request and Action pairs. Signal has none."
+  @spec operations() :: [{module(), module()}]
+  def operations, do: []
+
+  @doc "Returns native Signal request, completion, and failure definitions. Signal has none."
+  @spec signal_definitions() :: [module()]
+  def signal_definitions, do: []
+
+  @doc "Builds a catalog with the core Chat definitions."
+  @spec catalog() :: Jido.Signal.Catalog.t()
+  def catalog, do: Jido.Signal.Catalog.new!(Jido.Chat.signal_definitions() ++ signal_definitions())
+
   @doc "Returns the incoming facts normalized by Signal."
-  defdelegate event_definitions, to: Adapter
+  @spec event_definitions() :: [module()]
+  def event_definitions, do: [Jido.Chat.Signal.MessageReceived, Jido.Chat.Signal.NormalizationFailed]
 end

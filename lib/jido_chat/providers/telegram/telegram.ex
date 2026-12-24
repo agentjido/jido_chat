@@ -46,6 +46,14 @@ defmodule Jido.Chat.Telegram do
   @spec adapter() :: module()
   def adapter, do: Adapter
 
+  @doc "Returns the long-polling Source module."
+  @spec source() :: module()
+  def source, do: Jido.Chat.Telegram.Source
+
+  @doc "Returns the webhook helper module."
+  @spec webhook() :: module()
+  def webhook, do: Jido.Chat.Telegram.Webhook
+
   @doc "Returns the native Telegram extension Actions. Core Actions are in Jido.Chat.actions/0."
   @spec actions() :: [module()]
   def actions, do: Enum.map(Adapter.operation_definitions(), & &1.action)
