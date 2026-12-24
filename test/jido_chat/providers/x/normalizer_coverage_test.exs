@@ -59,6 +59,24 @@ defmodule Jido.Chat.X.NormalizerCoverageTest do
     assert failed.data["room_id"] == "conversation:c1"
   end
 
+  test "odd event shapes fail alone instead of failing the delivery", %{client: client} do
+    valid = %{"id" => "m6", "sender_id" => "u1", "text" => "hello"}
+
+    odd = [
+      %{"id" => "m7", "sender_id" => "u1", "type" => %{"nested" => true}},
+      %{{:tuple, :key} => "value"},
+      "not-an-event",
+      %URI{path: "/x"}
+    ]
+
+    assert {:ok, delivery} = Jido.Chat.normalize(client, odd ++ [valid])
+
+    assert Enum.map(delivery.signals, & &1.type) ==
+             List.duplicate("jido.chat.normalization.failed", 4) ++ ["jido.chat.message.received"]
+
+    assert hd(delivery.signals).data["provider_kind"] == "invalid"
+  end
+
   test "dm_event_id takes precedence over id in facts and results", %{client: client} do
     event = %{"id" => "legacy", "dm_event_id" => "e1", "sender_id" => "u1", "text" => "hello"}
 

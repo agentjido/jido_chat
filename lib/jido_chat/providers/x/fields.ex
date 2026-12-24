@@ -3,6 +3,8 @@ defmodule Jido.Chat.X.Fields do
 
   @doc "Reads a string or atom key from a map. Returns nil for anything else."
   @spec field(term(), String.t()) :: term()
+  def field(%_{} = struct, key), do: struct |> Map.from_struct() |> field(key)
+
   def field(map, key) when is_map(map) do
     Map.get(map, key) ||
       Enum.find_value(map, fn

@@ -13,10 +13,11 @@ defmodule Jido.Chat.X.Normalizer do
     events = inputs(input)
     delivery_id = "x:" <> digest({client.id, Enum.map(events, &event_key/1)})
 
+    # Each malformed event becomes its own NormalizationFailed fact. There is no
+    # catch-all: an exception here is an adapter defect, which
+    # Jido.Chat.normalize/3 reports as :adapter_failure.
     with {:ok, signals} <- map_events(client, delivery_id, events),
          do: Delivery.new(client, delivery_id, signals)
-  catch
-    _, _ -> Policy.error(:invalid_delivery)
   end
 
   def normalize(_, _), do: Policy.error(:invalid_delivery)
@@ -124,7 +125,7 @@ defmodule Jido.Chat.X.Normalizer do
             else: "unsupported_item"
           ),
         "item_index" => index,
-        "provider_kind" => to_string(kind)
+        "provider_kind" => if(is_binary(kind), do: kind, else: "invalid")
       }
       |> optional("room_id", room_id)
 
@@ -148,9 +149,11 @@ defmodule Jido.Chat.X.Normalizer do
   defp canonical(%_{} = value), do: value |> Map.from_struct() |> canonical()
 
   defp canonical(value) when is_map(value),
-    do: value |> Enum.map(fn {k, v} -> {to_string(k), canonical(v)} end) |> Enum.sort()
+    do: value |> Enum.map(fn {k, v} -> {canonical_key(k), canonical(v)} end) |> Enum.sort()
 
   defp canonical(value) when is_list(value), do: Enum.map(value, &canonical/1)
   defp canonical(value), do: value
+  defp canonical_key(key) when is_atom(key) or is_binary(key), do: to_string(key)
+  defp canonical_key(key), do: canonical(key)
   defp present?(value), do: is_binary(value) and value != ""
 end
