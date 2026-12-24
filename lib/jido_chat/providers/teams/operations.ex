@@ -3,6 +3,13 @@ defmodule Jido.Chat.Teams.Operations do
   alias Jido.Chat.{Client, Signal}
   alias Jido.Chat.Teams.{Adapter, ConversationRef}
 
+  @before_io [
+    :invalid_conversation_reference,
+    :missing_conversation_reference,
+    :invalid_service_url,
+    :untrusted_service_url
+  ]
+
   @doc false
   @spec invoke(atom(), Client.t() | term(), map(), keyword()) :: {:ok, map()} | {:error, term()}
   def invoke(operation, %Client{adapter: Adapter} = client, request, opts) do
@@ -14,7 +21,9 @@ defmodule Jido.Chat.Teams.Operations do
       |> Keyword.put(:transport, client.transport)
       |> Keyword.merge(opts)
 
-    call(operation, client, request.data, transport_opts)
+    operation
+    |> call(client, request.data, transport_opts)
+    |> classify()
   end
 
   def invoke(_, _, _, _), do: {:error, {:not_attempted, :unsupported}}
@@ -87,6 +96,27 @@ defmodule Jido.Chat.Teams.Operations do
       _ -> {:error, :invalid_provider_result}
     end
   end
+
+  # Maps transport failures to the core outcome classes. A failure after the
+  # request may have reached Microsoft leaves the outcome unknown.
+  defp classify({:ok, _} = ok), do: ok
+  defp classify({:error, reason}), do: {:error, failure(reason)}
+
+  defp failure(:invalid_provider_result), do: :invalid_provider_result
+  defp failure({class, _} = reason) when class == :not_attempted, do: reason
+  defp failure({class, _, _} = reason) when class in [:rejected, :unknown], do: reason
+  defp failure({:http_error, status, _body}), do: failure({:http_error, status})
+  defp failure({:http_error, 401}), do: {:rejected, :unauthorized}
+  defp failure({:http_error, 403}), do: {:rejected, :forbidden}
+  defp failure({:http_error, 404}), do: {:rejected, :not_found}
+  defp failure({:http_error, 429}), do: {:rejected, :rate_limited, %{retry_after_ms: 1000}}
+  defp failure({:rate_limited, ms}), do: {:rejected, :rate_limited, %{retry_after_ms: ms}}
+  defp failure({:http_error, status}) when status in 400..499, do: {:rejected, :provider_failure}
+  defp failure({:http_error, _status}), do: {:unknown, :provider_failure, %{}}
+  defp failure(%{__exception__: true, reason: :timeout}), do: {:unknown, :timeout, %{}}
+  defp failure(:timeout), do: {:unknown, :timeout, %{}}
+  defp failure(reason) when reason in @before_io, do: {:not_attempted, reason}
+  defp failure(_reason), do: {:unknown, :provider_failure, %{}}
 
   defp identifier(nil), do: nil
   defp identifier(value), do: to_string(value)

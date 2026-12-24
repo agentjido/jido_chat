@@ -1,6 +1,13 @@
 defmodule Jido.Chat.Teams.Transport.ReqClient do
   @moduledoc """
   `Req` transport for Microsoft Bot Connector activities.
+
+  Requests go only to HTTPS service URLs on `:allowed_service_hosts`. A cached
+  token that the Bot Connector rejects with 401 is refreshed once. Failures keep
+  the transport's vocabulary: `{:http_error, status}`,
+  `{:http_error, status, body}`, `{:rate_limited, retry_after_ms}`,
+  `:invalid_service_url`, `:untrusted_service_url`, a `Req` transport error, or
+  `{:not_attempted, reason}` when no token could be obtained.
   """
 
   @behaviour Jido.Chat.Teams.Transport
@@ -61,8 +68,17 @@ defmodule Jido.Chat.Teams.Transport.ReqClient do
 
   defp request(method, url, body, reference, opts) do
     with :ok <- validate_service_url(reference.service_url, opts),
-         {:ok, token} <- TokenCache.fetch(opts) do
+         {:ok, token} <- initial_token(opts) do
       do_request(method, url, body, token, opts, true)
+    end
+  end
+
+  # No activity request is sent when the first token cannot be obtained.
+  defp initial_token(opts) do
+    case TokenCache.fetch(opts) do
+      {:ok, token} -> {:ok, token}
+      {:error, {:not_attempted, _reason}} = error -> error
+      {:error, reason} -> {:error, {:not_attempted, reason}}
     end
   end
 
@@ -93,7 +109,7 @@ defmodule Jido.Chat.Teams.Transport.ReqClient do
   end
 
   defp response(:delete, {:ok, %Req.Response{status: status}}) when status in 200..299,
-    do: {:ok, true}
+    do: {:ok, %{"acknowledged" => true}}
 
   defp response(_method, {:ok, %Req.Response{status: status, body: body}})
        when status in 200..299,

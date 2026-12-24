@@ -114,7 +114,7 @@ defmodule Jido.Chat.Teams.Transport.ReqClientTest do
     assert update[:method] == :put
     assert update[:url] =~ "/activities/a1"
 
-    assert {:ok, true} = ReqClient.delete_activity(reference(), "a1", opts)
+    assert {:ok, %{"acknowledged" => true}} = ReqClient.delete_activity(reference(), "a1", opts)
     assert_received {:request, delete}
     assert delete[:method] == :delete
     refute Keyword.has_key?(delete, :json)
@@ -219,6 +219,19 @@ defmodule Jido.Chat.Teams.Transport.ReqClientTest do
       ConversationRef.new(%{conversation_id: "c1", service_url: "https://badexample.test"})
 
     assert {:error, :untrusted_service_url} = ReqClient.send_activity(reference, %{}, opts)
+  end
+
+  test "reports a token failure as not attempted without sending the activity" do
+    responses([ok(401, %{"error" => "invalid_client"})])
+
+    assert {:error, {:not_attempted, {:oauth_error, 401, _body}}} =
+             ReqClient.send_activity(reference(), %{}, req: FakeReq, app_id: "a", app_password: "p")
+
+    assert [{:request, token_request}] = drain()
+    assert token_request[:form][:grant_type] == "client_credentials"
+
+    assert {:error, {:not_attempted, {:missing_credential, :app_id}}} =
+             ReqClient.send_activity(reference(), %{}, req: FakeReq)
   end
 
   defp drain(acc \\ []) do

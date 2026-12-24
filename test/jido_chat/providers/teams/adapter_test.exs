@@ -27,7 +27,7 @@ defmodule Jido.Chat.Teams.AdapterTest do
 
     def delete_activity(reference, id, opts) do
       if pid = opts[:test_pid], do: send(pid, {:deleted, reference.conversation_id, id})
-      {:ok, true}
+      opts[:delete_result] || {:ok, %{"acknowledged" => true}}
     end
   end
 
@@ -168,6 +168,42 @@ defmodule Jido.Chat.Teams.AdapterTest do
 
     assert {:error, %{code: :provider_failure}} =
              Jido.Chat.send_text(client, "conversation-1", "x")
+  end
+
+  test "classifies Bot Connector failures by outcome", %{room: room} do
+    cases = [
+      {{:error, {:http_error, 401, "denied"}}, :unauthorized, "rejected"},
+      {{:error, {:http_error, 403, %{}}}, :forbidden, "rejected"},
+      {{:error, {:http_error, 404, %{}}}, :not_found, "rejected"},
+      {{:error, {:http_error, 400, %{}}}, :provider_failure, "rejected"},
+      {{:error, {:http_error, 429}}, :rate_limited, "rejected"},
+      {{:error, {:rate_limited, 2_000}}, :rate_limited, "rejected"},
+      {{:error, {:http_error, 503}}, :provider_failure, "unknown"},
+      {{:error, %Req.TransportError{reason: :timeout}}, :timeout, "unknown"},
+      {{:error, :timeout}, :timeout, "unknown"},
+      {{:error, :econnrefused}, :provider_failure, "unknown"},
+      {{:error, :untrusted_service_url}, :provider_failure, "not_attempted"},
+      {{:error, {:not_attempted, {:missing_credential, :app_id}}}, :provider_failure, "not_attempted"}
+    ]
+
+    for {result, code, outcome} <- cases do
+      client =
+        Client.new!(Adapter, id: "teams-failures", transport: FakeTransport, config: [send_result: result])
+
+      assert {:error, error} = Jido.Chat.send_text(client, room, "x")
+      assert {error.code, error.signal.data["outcome"]} == {code, outcome}, inspect(result)
+    end
+
+    client =
+      Client.new!(Adapter,
+        id: "teams-rate",
+        transport: FakeTransport,
+        config: [delete_result: {:error, {:rate_limited, 2_000}}]
+      )
+
+    assert {:error, error} = Jido.Chat.delete_message(client, room, "a1")
+    assert error.code == :rate_limited
+    assert error.signal.data["retry_after_ms"] == 2_000
   end
 
   test "rejects requests for another adapter or an unknown operation", %{client: client} do
