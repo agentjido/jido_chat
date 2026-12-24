@@ -8,14 +8,17 @@ defmodule Jido.Chat.PublicAPI.ProviderWhatsappTest do
   public_api Jido.Chat.WhatsApp do
     @function child_spec: 0
     @function start_link: 0
+    @spec actions() :: [module()]
     @spec adapter() :: module()
     @spec authenticate(Jido.Chat.Adapter.authentication_request(), term(), keyword()) ::
             Jido.Chat.Adapter.authentication_result()
+    @spec catalog() :: Jido.Signal.Catalog.t()
     @spec child_spec(keyword()) :: Supervisor.child_spec()
     @spec cleanup_connection(term(), keyword()) :: :ok | {:error, atom()}
     @spec connection_options(term(), keyword()) :: map() | {:error, term()}
     @spec event_definitions() :: [module()]
     @spec operations() :: [{module(), module()}]
+    @spec signal_definitions() :: [module()]
     @spec source() :: module()
     @spec start_link(keyword()) :: Supervisor.on_start()
   end

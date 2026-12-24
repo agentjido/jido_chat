@@ -2,9 +2,13 @@ defmodule Jido.Chat.PublicAPI.ProviderXTest do
   use Plumbline.APICase, async: true
 
   public_api Jido.Chat.X do
+    @spec actions() :: [module()]
     @spec adapter() :: module()
+    @spec catalog() :: Jido.Signal.Catalog.t()
     @spec event_definitions() :: [module()]
-    @spec operations() :: []
+    @spec operations() :: [{module(), module()}]
+    @spec signal_definitions() :: [module()]
+    @spec webhook() :: module()
   end
 
   public_api Jido.Chat.X.Adapter do

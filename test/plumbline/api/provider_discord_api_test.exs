@@ -10,6 +10,8 @@ defmodule Jido.Chat.PublicAPI.ProviderDiscordTest do
     @spec event_definitions() :: [module()]
     @spec operations() :: [{module(), module()}]
     @spec signal_definitions() :: [module()]
+    @spec source() :: module()
+    @spec webhook() :: module()
   end
 
   public_api Jido.Chat.Discord.Adapter do

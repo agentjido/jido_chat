@@ -8,6 +8,7 @@ defmodule Jido.Chat.PublicAPI.ProviderGithubTest do
     @spec event_definitions() :: [module()]
     @spec operations() :: [{module(), module()}]
     @spec signal_definitions() :: [module()]
+    @spec webhook() :: module()
   end
 
   public_api Jido.Chat.GitHub.Adapter do

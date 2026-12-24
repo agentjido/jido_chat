@@ -2,9 +2,12 @@ defmodule Jido.Chat.PublicAPI.ProviderTeamsTest do
   use Plumbline.APICase, async: true
 
   public_api Jido.Chat.Teams do
+    @spec actions() :: [module()]
     @spec adapter() :: module()
+    @spec catalog() :: Jido.Signal.Catalog.t()
     @spec event_definitions() :: [module()]
     @spec operations() :: []
+    @spec signal_definitions() :: [module()]
   end
 
   public_api Jido.Chat.Teams.Adapter do

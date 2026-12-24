@@ -2,8 +2,13 @@ defmodule Jido.Chat.PublicAPI.ProviderSignalTest do
   use Plumbline.APICase, async: true
 
   public_api Jido.Chat.Signal do
-    @function event_definitions: 0
+    @spec actions() :: [module()]
     @spec adapter() :: module()
+    @spec catalog() :: Jido.Signal.Catalog.t()
+    @spec event_definitions() :: [module()]
+    @spec operations() :: [{module(), module()}]
+    @spec signal_definitions() :: [module()]
+    @spec source() :: module()
   end
 
   public_api Jido.Chat.Signal.Adapter do
