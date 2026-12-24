@@ -259,6 +259,27 @@ defmodule Jido.Chat.Signal.Transport.CliClientTest do
              CliClient.send_message(nil, "+15555550100", "hello", executable: executable)
   end
 
+  test "lists groups as JSON with the account arguments" do
+    executable =
+      Path.join(System.tmp_dir!(), "jido_signal_groups_#{System.unique_integer([:positive])}.sh")
+
+    File.write!(executable, """
+    #!/bin/sh
+    if [ "$*" = "-a +15555550101 -o json listGroups" ]; then
+      echo '[{"id":"g1","name":"Team"}]'
+    else
+      echo "unexpected: $*" >&2
+      exit 3
+    fi
+    """)
+
+    File.chmod!(executable, 0o755)
+    on_exit(fn -> File.rm(executable) end)
+
+    assert {:ok, [%{"id" => "g1", "name" => "Team"}]} =
+             CliClient.list_groups("+15555550101", executable: executable)
+  end
+
   test "accepts empty and complete JSON receive output" do
     tmp_dir = System.tmp_dir!()
     empty = Path.join(tmp_dir, "jido_signal_empty_#{System.unique_integer([:positive])}.sh")

@@ -40,6 +40,18 @@ defmodule Jido.Chat.Signal.Transport.CliClient do
     end
   end
 
+  @doc "Lists the account's groups using `signal-cli -o json listGroups`."
+  @spec list_groups(String.t() | nil, keyword()) :: {:ok, [map()]} | {:error, term()}
+  @impl true
+  def list_groups(account, opts \\ []) do
+    executable =
+      Keyword.get(opts, :executable) || System.get_env("SIGNAL_CLI_PATH") || "signal-cli"
+
+    with {:ok, output} <- run(executable, account_args(account, opts) ++ ["-o", "json", "listGroups"]) do
+      decode_receive_output(output)
+    end
+  end
+
   defp account_args(account, opts) do
     config_path = Keyword.get(opts, :config_path) || Keyword.get(opts, :config)
 

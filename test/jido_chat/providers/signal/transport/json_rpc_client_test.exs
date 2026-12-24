@@ -218,6 +218,23 @@ defmodule Jido.Chat.Signal.Transport.JsonRpcClientTest do
     assert body["params"]["quoteMessage"] == "parent"
   end
 
+  test "lists groups through the JSON-RPC daemon" do
+    test_pid = self()
+
+    adapter = fn request ->
+      send(test_pid, {:rpc_body, Jason.decode!(request.body)})
+      {request, %{Req.Response.json(%{"result" => [%{"id" => "g1", "name" => "Team"}]}) | status: 200}}
+    end
+
+    assert {:ok, [%{"id" => "g1", "name" => "Team"}]} =
+             JsonRpcClient.list_groups("+15555550101",
+               endpoint: "http://signal.test/api/v1/rpc",
+               req_options: request_options(adapter)
+             )
+
+    assert_received {:rpc_body, %{"method" => "listGroups", "params" => %{"account" => "+15555550101"}}}
+  end
+
   test "normalizes nil and single receive results with string limits" do
     test_pid = self()
 

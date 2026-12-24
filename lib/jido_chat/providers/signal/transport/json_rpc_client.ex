@@ -33,6 +33,15 @@ defmodule Jido.Chat.Signal.Transport.JsonRpcClient do
     end
   end
 
+  @doc "Lists the account's groups through the daemon's `listGroups` method."
+  @spec list_groups(String.t() | nil, keyword()) :: {:ok, [map()]} | {:error, term()}
+  @impl true
+  def list_groups(account, opts \\ []) do
+    with {:ok, result} <- rpc("listGroups", maybe_put_account(%{}, account), opts) do
+      {:ok, normalize_receive_messages(result)}
+    end
+  end
+
   defp rpc(method, params, opts) do
     with :ok <- Dependencies.req() do
       request(method, params, opts)

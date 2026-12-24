@@ -4,7 +4,7 @@ defmodule Jido.Chat.Signal.Adapter do
 
   alias Jido.Chat.Signal.{Normalizer, Operations}
 
-  @native [:send_message, :send_file]
+  @native [:send_message, :send_file, :fetch_metadata]
 
   @impl true
   def channel_type, do: :signal

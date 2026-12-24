@@ -24,6 +24,19 @@ defmodule Jido.Chat.Signal.AdapterTest do
 
     @impl true
     def receive_messages(_account, _opts), do: {:ok, []}
+
+    @impl true
+    def list_groups(account, opts) do
+      if pid = opts[:test_pid], do: send(pid, {:signal_list_groups, account})
+      opts[:groups] || {:ok, [%{"id" => "group-1", "name" => "Team"}, %{"id" => "group-2", "name" => ""}]}
+    end
+  end
+
+  defmodule SendOnlyTransport do
+    @behaviour Jido.Chat.Signal.Transport
+
+    @impl true
+    def send_message(_account, _target, _text, _opts), do: {:ok, %{"timestamp" => 1}}
   end
 
   setup do
@@ -199,6 +212,35 @@ defmodule Jido.Chat.Signal.AdapterTest do
 
       assert {reason, failed.data["outcome"]} == {reason, outcome}
     end
+  end
+
+  test "fetch_metadata reads group names and answers direct rooms without I/O", %{client: client} do
+    assert {:ok, direct} = Jido.Chat.fetch_metadata(client, "+15555550100")
+    assert direct.data["result"] == %{"id" => "+15555550100", "kind" => "direct"}
+    refute_received {:signal_list_groups, _}
+
+    assert {:ok, group} = Jido.Chat.fetch_metadata(client, "group:group-1")
+    assert group.data["result"] == %{"id" => "group:group-1", "kind" => "group", "name" => "Team"}
+    assert_received {:signal_list_groups, "+15555550101"}
+
+    assert {:ok, unnamed} = Jido.Chat.fetch_metadata(client, "group:group-2")
+    assert unnamed.data["result"] == %{"id" => "group:group-2", "kind" => "group"}
+
+    for {groups, code, outcome} <- [
+          {{:ok, []}, :not_found, "rejected"},
+          {{:ok, :bad}, :invalid_provider_result, "unknown"},
+          {{:error, {:signal_rpc_error, 401, %{}}}, :unauthorized, "rejected"}
+        ] do
+      assert {:error, %Jido.Chat.Error{code: ^code, signal: failed}} =
+               Jido.Chat.fetch_metadata(client, "group:group-1", options: [groups: groups])
+
+      assert failed.data["outcome"] == outcome
+    end
+
+    send_only = %{client | transport: SendOnlyTransport}
+
+    assert {:error, %Jido.Chat.Error{code: :unsupported}} =
+             Jido.Chat.fetch_metadata(send_only, "group:group-1")
   end
 
   test "normalizes messages, quotes, groups, and attachment references", %{client: client} do

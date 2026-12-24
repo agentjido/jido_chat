@@ -29,7 +29,37 @@ defmodule Jido.Chat.Signal.Operations do
     end
   end
 
+  # A direct room is the peer's number or UUID and needs no provider read. A
+  # group room is looked up in the account's group list for its name.
+  defp call(:fetch_metadata, client, %{"room_id" => "group:" <> group_id = room}, account, opts) do
+    transport = client.transport
+
+    if Code.ensure_loaded?(transport) and function_exported?(transport, :list_groups, 2) do
+      with {:ok, groups} <- classify(transport.list_groups(account, opts)) do
+        group_metadata(room, group_id, groups)
+      end
+    else
+      {:error, {:not_attempted, :unsupported}}
+    end
+  end
+
+  defp call(:fetch_metadata, _client, data, _account, _opts),
+    do: {:ok, %{"id" => data["room_id"], "kind" => "direct"}}
+
   defp call(_, _, _, _, _), do: {:error, {:not_attempted, :unsupported}}
+
+  defp group_metadata(room, group_id, groups) when is_list(groups) do
+    case Enum.find(groups, &(is_map(&1) and field(&1, "id") == group_id)) do
+      nil ->
+        {:error, {:rejected, :not_found}}
+
+      group ->
+        name = field(group, "name")
+        {:ok, optional(%{"id" => room, "kind" => "group"}, "name", if(is_binary(name) and name != "", do: name))}
+    end
+  end
+
+  defp group_metadata(_room, _group_id, _groups), do: {:error, :invalid_provider_result}
 
   # Signal has no threads: a group is its own room. A request's thread_id is
   # accepted for portability but is neither sent to the transport nor echoed.
