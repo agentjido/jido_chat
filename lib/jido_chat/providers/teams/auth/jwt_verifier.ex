@@ -29,7 +29,9 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
   signing keys. Without it, each verification fetches them. A token signed with
   a key ID that the cached keys do not contain fetches the keys again, at most
   once per `:openid_refetch_seconds` for each key endpoint, so a rotated key is
-  accepted before the cache expires.
+  accepted before the cache expires. A failed refetch counts toward that limit
+  and keeps the cached keys. Without valid cached keys, each verification
+  fetches them until a fetch succeeds.
   """
 
   alias Jido.Chat.Providers.Dependencies
@@ -51,7 +53,13 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(_opts \\ []), do: Table.start_link(table: @keys_table)
 
-  @doc "Verifies an inbound webhook request."
+  @doc """
+  Verifies an inbound webhook request.
+
+  `request` holds `:headers` and `:payload` (atom or string keys). Headers are a
+  map or a list of `{name, value}` pairs, such as Plug's `conn.req_headers`, and
+  names match case-insensitively. `:payload` is the decoded Activity.
+  """
   @spec verify(map(), keyword()) :: :ok | {:error, term()}
   def verify(request, opts \\ []) when is_map(request) do
     case verify_with_claims(request, opts) do
@@ -80,13 +88,28 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
   def clear_cache, do: Table.clear(@keys_table)
 
   defp bearer_token(request) do
-    headers = request[:headers] || request["headers"] || %{}
-
-    case Map.get(headers, "authorization") || Map.get(headers, "Authorization") do
+    case header(request[:headers] || request["headers"], "authorization") do
       value when is_binary(value) -> parse_bearer(value)
       _other -> {:error, :missing_authorization}
     end
   end
+
+  # Headers are a map or a list of {name, value} pairs, such as Plug's
+  # `conn.req_headers`. Names match case-insensitively.
+  defp header(headers, name) when is_map(headers) or is_list(headers) do
+    Enum.find_value(headers, fn
+      {key, value} when is_binary(key) or is_atom(key) ->
+        if String.downcase(to_string(key)) == name, do: header_value(value)
+
+      _other ->
+        nil
+    end)
+  end
+
+  defp header(_headers, _name), do: nil
+
+  defp header_value([first | _rest]), do: first
+  defp header_value(value), do: value
 
   defp parse_bearer(value) do
     with [scheme, token] <- String.split(value, ~r/\s+/, parts: 2, trim: true),
@@ -116,18 +139,25 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
 
         if known_key?(keys, kid) or now - fetched_at < refetch_seconds,
           do: {:ok, keys},
-          else: refresh_signing_keys(url, now, opts)
+          else: refresh_signing_keys(url, now, {keys, expires_at}, opts)
 
       _other ->
-        refresh_signing_keys(url, now, opts)
+        refresh_signing_keys(url, now, nil, opts)
     end
   end
 
-  defp refresh_signing_keys(url, now, opts) do
-    with {:ok, keys} <- fetch_signing_keys(url, opts) do
-      cache_seconds = Keyword.get(opts, :openid_cache_seconds, @default_cache_seconds)
-      :ok = Table.insert(@keys_table, {url, keys, now + cache_seconds, now})
-      {:ok, keys}
+  defp refresh_signing_keys(url, now, cached, opts) do
+    case fetch_signing_keys(url, opts) do
+      {:ok, keys} ->
+        cache_seconds = Keyword.get(opts, :openid_cache_seconds, @default_cache_seconds)
+        :ok = Table.insert(@keys_table, {url, keys, now + cache_seconds, now})
+        {:ok, keys}
+
+      {:error, _reason} = error ->
+        # A failed refetch counts as an attempt, so unknown key IDs cannot make a
+        # failing endpoint be asked more than once per refetch interval.
+        with {keys, expires_at} <- cached, do: :ok = Table.insert(@keys_table, {url, keys, expires_at, now})
+        error
     end
   end
 

@@ -103,9 +103,13 @@ with :ok <-
 end
 ```
 
+`headers` is a map or a list of `{name, value}` pairs, such as Plug's
+`conn.req_headers`; header names match case-insensitively.
+
 Verification checks the RS256 signature, issuer, audience, lifetime and that
 the token's `serviceUrl` claim equals the Activity's. A token signed with an
 unknown key ID refetches the keys, at most once per `:openid_refetch_seconds`.
+A failed refetch counts toward that limit and keeps the cached keys.
 
 | Activity | Fact |
 | --- | --- |
