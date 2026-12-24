@@ -43,16 +43,12 @@ defmodule Jido.Chat.X.Transport.XdkClient do
     end
   end
 
+  # Only the documented field options come from config. The page is chosen by
+  # the request's cursor and limit alone, so a raw :pagination_token or
+  # :max_results in Client config cannot leak into every fetch.
   defp query_opts(opts) do
     opts
-    |> Keyword.take([
-      :expansions,
-      :dm_event_fields,
-      :user_fields,
-      :media_fields,
-      :pagination_token,
-      :max_results
-    ])
+    |> Keyword.take([:expansions, :dm_event_fields, :user_fields, :media_fields])
     |> then(fn query ->
       if opts[:cursor], do: Keyword.put(query, :pagination_token, opts[:cursor]), else: query
     end)

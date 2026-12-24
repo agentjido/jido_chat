@@ -50,6 +50,31 @@ defmodule Jido.Chat.X.Transport.XdkClientTest do
     end
   end
 
+  test "client config cannot inject raw pagination keys into a fetch" do
+    {listen_socket, port} = start_http_server(self(), 2)
+    finch = :"Jido.Chat.X.TransportTest.Finch.#{System.unique_integer([:positive])}"
+    start_supervised!({Finch, name: finch})
+    client = Xdk.new(base_url: "http://127.0.0.1:#{port}", finch: finch)
+
+    # As merged from Client config: stale raw XDK keys with no request cursor or limit.
+    config = [xdk_client: client, pagination_token: "stale", max_results: 99, user_fields: ["username"]]
+
+    assert {:ok, _} = XdkClient.fetch_conversation_messages("c1", config)
+    assert {:ok, _} = XdkClient.fetch_participant_messages("u1", config ++ [cursor: "real", limit: 3])
+
+    assert_receive {:http_request, _line, first_page}
+    refute first_page =~ "pagination_token"
+    refute first_page =~ "max_results"
+    assert first_page =~ "user.fields=username"
+
+    assert_receive {:http_request, _line, next_page}
+    assert next_page =~ "pagination_token=real"
+    assert next_page =~ "max_results=3"
+    refute next_page =~ "stale"
+
+    :ok = :gen_tcp.close(listen_socket)
+  end
+
   test "maps operations and query options through XDK without external I/O" do
     {listen_socket, port} = start_http_server(self(), 6)
     finch = :"Jido.Chat.X.TransportTest.Finch.#{System.unique_integer([:positive])}"
