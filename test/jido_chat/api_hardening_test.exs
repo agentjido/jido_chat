@@ -230,6 +230,61 @@ defmodule Jido.Chat.APIHardeningTest do
              Chat.send_message(client, %{request().data | "client_id" => "other"})
   end
 
+  test "send_message/3 accepts the helpers' request options and generates a missing request id" do
+    client = client()
+    data = Map.drop(request().data, ["client_id", "request_id"])
+
+    assert {:ok, completed} = Chat.send_message(client, data, signal_options: [source: "/host/inbox"], timeout: 1_000)
+    assert is_binary(completed.data["request_id"]) and completed.data["request_id"] != ""
+    assert_receive {:invoked, _, _}
+
+    assert {:ok, kept} = Chat.send_message(client, Map.put(data, "request_id", "kept"))
+    assert kept.data["request_id"] == "kept"
+
+    assert {:error, %Chat.Errors.Contract{code: :invalid_options}} =
+             Chat.send_message(client, data, options: [stream: ["chunk"]])
+  end
+
+  test "a well-formed request the client does not declare is unsupported, not invalid" do
+    client = client(Unsupported)
+
+    request =
+      Jido.Chat.Signal.Policy.new!(Jido.Chat.Discord.Signal.SendRichMessage, %{
+        "client_id" => client.id,
+        "request_id" => "rich-1",
+        "room_id" => "room",
+        "text" => "Hello"
+      })
+
+    assert {:error, %Chat.Errors.Contract{code: :unsupported}} = Chat.execute(client, request)
+    assert {:error, %Chat.Errors.Contract{code: :invalid_request}} = Chat.execute(client, :not_a_signal)
+    refute_receive :unexpected_provider_call
+  end
+
+  defmodule NormalizeFailure do
+    use Jido.Chat.Adapter
+    def channel_type, do: :normalize_failure
+    def capabilities, do: %{}
+    def invoke(_, _, _), do: {:error, :unused}
+    def normalize(_, :raise, _), do: raise("adapter bug")
+    def normalize(_, :exit, _), do: exit(:adapter_down)
+    def normalize(_, :malformed, _), do: {:ok, %{"not" => "a delivery"}}
+    def normalize(_, reason, _), do: {:error, reason}
+  end
+
+  test "normalize/3 tells an adapter failure from malformed input" do
+    client = client(NormalizeFailure)
+
+    for input <- [:rate_limited, :raise, :exit] do
+      assert {:error, %Chat.Errors.Contract{code: :adapter_failure}} = Chat.normalize(client, input)
+    end
+
+    assert {:error, %Chat.Errors.Contract{code: :invalid_delivery}} = Chat.normalize(client, :malformed)
+
+    contract = Chat.Errors.Contract.exception(code: :invalid_delivery)
+    assert {:error, ^contract} = Chat.normalize(client, contract)
+  end
+
   test "an oversized completion returns a typed failure after one provider call" do
     client = client()
     request = request()

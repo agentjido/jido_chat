@@ -120,65 +120,89 @@ defmodule Jido.Chat do
   def execute(client, request, opts \\ [])
 
   def execute(%Jido.Chat.Client{} = client, %Jido.Signal{} = request, opts) when is_list(opts) do
-    with {:ok, private, timeout} <- execution_options(opts),
-         {:ok, request} <- Policy.prepare(request),
-         %Operation{} = operation <- Enum.find(Definitions.for_client(client), &(&1.request.type() == request.type)) do
-      case Jido.Exec.run(operation.action, request.data, %{client: client, signal: request, options: private},
-             max_attempts: 1,
-             timeout: timeout
-           ) do
-        {:ok, data} ->
-          Execution.reply(operation, client, request, data)
-
-        {:error, %Jido.Error.TimeoutError{}} ->
-          Execution.failure(operation, client, request, :timeout, "unknown")
-
-        {:error, _} = error ->
-          error
-      end
-    else
-      {:error, _} = error -> error
-      _ -> Policy.error(:invalid_request)
+    with {:ok, opts} <- execution_options(opts, [:options, :timeout]) do
+      run(client, request, Keyword.get(opts, :options, []), Keyword.get(opts, :timeout, :infinity))
     end
   end
 
   def execute(%Jido.Chat.Client{}, %Jido.Signal{}, _opts), do: Policy.error(:invalid_options)
   def execute(_, _, _), do: Jido.Chat.Signal.Policy.error(:invalid_request)
 
-  defp execution_options(opts) do
+  # A well-formed request whose type the client does not declare is unsupported,
+  # not invalid: the same Signal can be valid for another provider.
+  defp run(client, request, private, timeout) do
+    with {:ok, request} <- Policy.prepare(request) do
+      case Enum.find(Definitions.for_client(client), &(&1.request.type() == request.type)) do
+        %Operation{} = operation -> run_operation(operation, client, request, private, timeout)
+        nil -> Policy.error(:unsupported)
+      end
+    end
+  end
+
+  defp run_operation(operation, client, request, private, timeout) do
+    case Jido.Exec.run(operation.action, request.data, %{client: client, signal: request, options: private},
+           max_attempts: 1,
+           timeout: timeout
+         ) do
+      {:ok, data} ->
+        Execution.reply(operation, client, request, data)
+
+      {:error, %Jido.Error.TimeoutError{}} ->
+        Execution.failure(operation, client, request, :timeout, "unknown")
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  # The one validator for execution options. `allowed` lists the accepted keys;
+  # `:options` must be a keyword list and `:timeout` a non-negative integer or
+  # `:infinity`. Keys may not repeat.
+  defp execution_options(opts, allowed) do
     with true <- Keyword.keyword?(opts),
-         true <- Keyword.keys(opts) -- [:options, :timeout] == [],
+         true <- Keyword.keys(opts) -- allowed == [],
          true <- length(opts) == length(Enum.uniq_by(opts, &elem(&1, 0))),
          private = Keyword.get(opts, :options, []),
          true <- is_list(private) and Keyword.keyword?(private),
          timeout = Keyword.get(opts, :timeout, :infinity),
-         true <- timeout == :infinity or (is_integer(timeout) and timeout >= 0) do
-      {:ok, private, timeout}
+         true <- timeout == :infinity or (is_integer(timeout) and timeout >= 0),
+         :ok <- Jido.Chat.Signal.Policy.constructor_options(Keyword.get(opts, :signal_options, [])) do
+      {:ok, opts}
     else
       _ -> Jido.Chat.Signal.Policy.error(:invalid_options)
     end
   end
 
-  @doc """
-  Builds and executes a SendMessage Signal for an immutable client.
+  defp signal_attributes(client, opts) do
+    opts
+    |> Keyword.get(:signal_options, [])
+    |> Map.new(fn {key, value} -> {to_string(key), value} end)
+    |> Map.put_new("source", client.source)
+  end
 
-  Data keys are strings and include `request_id`. `client_id` defaults to the
-  client's ID; a different value fails with a `:context_mismatch` error. The
-  request Signal uses the client's source, as the other helpers do. Execution
-  options match `execute/3`: private `:options` and an execution `:timeout`.
+  @doc """
+  Builds and executes a SendMessage Signal from string-keyed request data.
+
+  Use it when the request data is already a map; `send_text/4` builds the same
+  request from arguments. `client_id` defaults to the client's ID; a different
+  value fails with a `:context_mismatch` error. `request_id` is generated when
+  the data omits it. Options are `:options`, `:signal_options`, and `:timeout`,
+  validated as for the other helpers.
   """
   @spec send_message(Jido.Chat.Client.t(), map(), keyword()) :: {:ok, Jido.Signal.t()} | {:error, term()}
   def send_message(client, data, opts \\ [])
 
   def send_message(%Jido.Chat.Client{} = client, data, opts)
       when is_map(data) and not is_struct(data) and is_list(opts) do
-    with {:ok, request} <-
-           Jido.Chat.Signal.Policy.new(
-             Jido.Chat.Signal.SendMessage,
-             Map.put_new(data, "client_id", client.id),
-             %{"source" => client.source}
-           ) do
-      execute(client, request, opts)
+    with {:ok, opts} <- execution_options(opts, [:options, :signal_options, :timeout]),
+         false <- Keyword.has_key?(Keyword.get(opts, :options, []), :stream),
+         data = data |> Map.put_new("client_id", client.id) |> Map.put_new_lazy("request_id", &Jido.Id.uuid7/0),
+         {:ok, request} <-
+           Jido.Chat.Signal.Policy.new(Jido.Chat.Signal.SendMessage, data, signal_attributes(client, opts)) do
+      run(client, request, Keyword.get(opts, :options, []), Keyword.get(opts, :timeout, :infinity))
+    else
+      true -> Policy.error(:invalid_options)
+      {:error, _} = error -> error
     end
   end
 
@@ -382,16 +406,9 @@ defmodule Jido.Chat do
   defp execute_request(client, definition, data, opts, fields, private \\ [])
 
   defp execute_request(%Jido.Chat.Client{} = client, definition, data, opts, fields, private) when is_list(opts) do
-    allowed = [:request_id, :options, :signal_options, :timeout | fields]
-
-    with true <- Keyword.keyword?(opts),
-         true <- Keyword.keys(opts) -- allowed == [],
-         true <- length(opts) == length(Enum.uniq_by(opts, &elem(&1, 0))),
+    with {:ok, opts} <- execution_options(opts, [:request_id, :options, :signal_options, :timeout | fields]),
          options = Keyword.get(opts, :options, []),
-         true <- is_list(options) and Keyword.keyword?(options),
          false <- Keyword.has_key?(options, :stream),
-         signal_opts = Keyword.get(opts, :signal_options, []),
-         :ok <- Jido.Chat.Signal.Policy.constructor_options(signal_opts),
          request_data =
            opts
            |> Keyword.take(fields)
@@ -399,16 +416,8 @@ defmodule Jido.Chat do
            |> Map.merge(data)
            |> Map.put("client_id", client.id)
            |> Map.put("request_id", Keyword.get_lazy(opts, :request_id, &Jido.Id.uuid7/0)),
-         {:ok, request} <-
-           Jido.Chat.Signal.Policy.new(
-             definition,
-             request_data,
-             Map.put_new(Map.new(signal_opts, fn {key, value} -> {to_string(key), value} end), "source", client.source)
-           ) do
-      execute(client, request,
-        options: Keyword.merge(options, private),
-        timeout: Keyword.get(opts, :timeout, :infinity)
-      )
+         {:ok, request} <- Jido.Chat.Signal.Policy.new(definition, request_data, signal_attributes(client, opts)) do
+      run(client, request, Keyword.merge(options, private), Keyword.get(opts, :timeout, :infinity))
     else
       {:error, _} = error -> error
       _ -> Jido.Chat.Signal.Policy.error(:invalid_options)
@@ -422,24 +431,38 @@ defmodule Jido.Chat do
   defp request_value(:media_kind, value) when value in [:file, :image], do: Atom.to_string(value)
   defp request_value(_, value), do: value
 
-  @doc "Normalizes provider input to an ordered, fully validated delivery of Signals."
+  @doc """
+  Normalizes provider input to an ordered, fully validated delivery of Signals.
+
+  Errors are `Jido.Chat.Errors.Contract` values. `:invalid_delivery` means the
+  adapter returned something other than a Delivery or an error, or the Delivery
+  failed validation. `:adapter_failure` means the adapter returned an error of
+  its own or raised; the input may be valid, so the host can retry it. An
+  adapter's own Contract error is returned unchanged.
+  """
   @spec normalize(Jido.Chat.Client.t(), term(), keyword()) :: {:ok, Jido.Chat.Delivery.t()} | {:error, term()}
   def normalize(client, input, opts \\ [])
 
   def normalize(%Jido.Chat.Client{} = client, input, opts) when is_list(opts) do
-    case client.adapter.normalize(client, input, opts) do
+    case adapter_normalize(client, input, opts) do
       {:ok, %Jido.Chat.Delivery{} = delivery} -> Jido.Chat.Delivery.validate(client, delivery)
       {:error, %Jido.Chat.Errors.Contract{}} = error -> error
+      {:error, _} -> Jido.Chat.Signal.Policy.error(:adapter_failure)
       _ -> Jido.Chat.Signal.Policy.error(:invalid_delivery)
     end
-  rescue
-    _ -> Jido.Chat.Signal.Policy.error(:invalid_delivery)
-  catch
-    _, _ -> Jido.Chat.Signal.Policy.error(:invalid_delivery)
   end
 
   def normalize(%Jido.Chat.Client{}, _input, _opts), do: Policy.error(:invalid_options)
   def normalize(_, _, _), do: Jido.Chat.Signal.Policy.error(:invalid_client)
+
+  # Only the adapter call is guarded, so a defect in Delivery validation still raises.
+  defp adapter_normalize(client, input, opts) do
+    client.adapter.normalize(client, input, opts)
+  rescue
+    _ -> {:error, :adapter_raised}
+  catch
+    _, _ -> {:error, :adapter_raised}
+  end
 
   @doc "Renders a portable emoji value."
   @spec emoji(String.t(), keyword()) :: String.t()

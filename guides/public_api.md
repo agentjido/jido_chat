@@ -243,7 +243,10 @@ give callers access to the registered definitions. Normal execution uses
 Use the returned thread ID in `SendMessage.thread_id` to send into that thread.
 `FetchThread` and `GetThreadParticipants` require an existing `thread_id`.
 `EditMessage` changes an existing message; it does not move or reparent it.
-An unsupported operation fails before provider I/O. Telegram `OpenDm` reads
+An unsupported operation fails before provider I/O. A well-formed request whose
+type the client does not declare at all, such as a Discord-only request sent to
+a Telegram client, returns `{:error, %Jido.Chat.Errors.Contract{code: :unsupported}}`.
+Telegram `OpenDm` reads
 `getChat` and requires an existing private chat with the requested user ID. It
 returns that destination; it does not establish new bot access to a user.
 
@@ -297,6 +300,11 @@ provider facts with `use Jido.Signal` and return them in a Delivery.
 Their schemas must require `item_id` and `delivery_id`.
 They must pass the same JSON, identity, context, and size checks as core facts.
 Use the configured catalog to decode them.
+
+`normalize/3` errors are `Jido.Chat.Errors.Contract` values. `:invalid_delivery`
+means the adapter returned something other than a Delivery or an error, or the
+Delivery failed validation. `:adapter_failure` means the adapter returned its
+own error or raised; the input may be valid, so the host can retry it.
 
 Telegram admits `MessageReceived`, `MessageUpdated`, `ReactionAdded`,
 `ReactionRemoved`, `ActionReceived`, `MembershipChanged`, `SlashCommandReceived`,
