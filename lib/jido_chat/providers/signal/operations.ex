@@ -133,8 +133,9 @@ defmodule Jido.Chat.Signal.Operations do
   defp classify({:error, %{__struct__: _, reason: :timeout}}), do: {:error, {:unknown, :timeout, %{}}}
   defp classify({:error, :timeout}), do: {:error, {:unknown, :timeout, %{}}}
 
-  defp classify({:error, %{__struct__: _, reason: reason}}) when reason in [:econnrefused, :nxdomain, :ehostunreach],
-    do: {:error, {:not_attempted, reason}}
+  defp classify({:error, %{__struct__: _, reason: reason}})
+       when reason in [:econnrefused, :nxdomain, :ehostunreach, :enetunreach],
+       do: {:error, {:not_attempted, reason}}
 
   defp classify({:error, {:signal_cli_error, reason}}) when is_atom(reason),
     do: {:error, {:not_attempted, :signal_cli_unavailable}}

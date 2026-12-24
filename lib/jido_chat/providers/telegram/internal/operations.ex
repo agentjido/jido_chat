@@ -54,6 +54,8 @@ defmodule Jido.Chat.Telegram.Operations do
   defp check_transport(ExGramClient), do: Dependencies.telegram()
   defp check_transport(_transport), do: :ok
 
+  @unreached [:econnrefused, :nxdomain, :ehostunreach, :enetunreach]
+
   @doc false
   @spec classify(Jido.Chat.Telegram.Transport.api_result()) :: Jido.Chat.Telegram.Transport.api_result()
   def classify({:error, %{__struct__: ExGram.Error, code: :response_status_not_match, message: body}} = error)
@@ -88,6 +90,15 @@ defmodule Jido.Chat.Telegram.Operations do
   def classify({:error, %{__struct__: ExGram.Error, code: :timeout}}), do: classify({:error, :timeout})
   def classify({:error, %{__struct__: ExGram.Error, code: %{reason: :timeout}}}), do: classify({:error, :timeout})
   def classify({:error, %{__struct__: _, reason: :timeout}}), do: classify({:error, :timeout})
+
+  # The connection never opened, so Telegram did not receive the request.
+  def classify({:error, %{__struct__: ExGram.Error, code: %{__struct__: _, reason: reason}}})
+      when reason in @unreached,
+      do: {:error, {:not_attempted, reason}}
+
+  def classify({:error, %{__struct__: _, reason: reason}}) when reason in @unreached,
+    do: {:error, {:not_attempted, reason}}
+
   def classify(result), do: result
 
   defp call(:send_message, client, data, opts) do

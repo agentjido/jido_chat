@@ -330,6 +330,7 @@ at `:download_timeout`. A `getUpdates` long poll needs a `:receive_timeout` long
 | Other HTTP 4xx | `provider_failure` | `rejected` |
 | Request or download timeout | `timeout` | `unknown`: Telegram may have received the request |
 | Other transport failures, 5xx, malformed bodies | `provider_failure` | `unknown` |
+| Connection refused, DNS failure, unreachable host | `provider_failure` | `not_attempted` |
 | Missing token, legacy options, invalid input | `provider_failure` | `not_attempted` |
 
 ## Features from 1.x
