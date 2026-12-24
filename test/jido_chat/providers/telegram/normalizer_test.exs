@@ -60,6 +60,7 @@ defmodule Jido.Chat.Telegram.NormalizerTest do
         "message" =>
           message(%{
             "message_thread_id" => 8,
+            "is_topic_message" => true,
             "reply_to_message" => %{"message_id" => 6, "text" => "prior", "from" => %{"id" => 11}},
             "token" => "private-token",
             "private" => self()
@@ -76,6 +77,44 @@ defmodule Jido.Chat.Telegram.NormalizerTest do
     assert fact.data["conversation_kind"] == "group"
     assert fact.data["conversation_name"] == "Group"
     refute Jason.encode!(fact.data) =~ "private-token"
+  end
+
+  test "only a flagged topic message has a thread; an ordinary reply's message_thread_id is not one",
+       %{binding: binding} do
+    reply = %{"reply_to_message" => %{"message_id" => 42, "text" => "prior"}}
+    topic = %{"message_thread_id" => 9, "is_topic_message" => true}
+
+    cases = [
+      {%{}, nil, nil},
+      {Map.put(reply, "message_thread_id", 42), "42", nil},
+      {Map.merge(reply, %{"message_thread_id" => 42, "is_topic_message" => false}), "42", nil},
+      {Map.merge(reply, %{"message_thread_id" => 42, "is_topic_message" => "true"}), "42", nil},
+      {topic, nil, "9"},
+      {Map.merge(reply, topic), "42", "9"}
+    ]
+
+    for {fields, reply_to, thread} <- cases do
+      [fact, command] =
+        normalized(binding, update(10, %{"message" => message(Map.put(fields, "text", "/go now"))})).signals
+
+      assert fact.data["reply_to_id"] == reply_to
+      assert fact.data["thread_id"] == thread
+      assert Map.has_key?(fact.data, "thread_id") == not is_nil(thread)
+      assert command.type == "jido.chat.slash_command.received"
+      assert command.data["thread_id"] == thread
+    end
+
+    callback = fn fields ->
+      %{
+        "update_id" => 12,
+        "callback_query" => %{"id" => "cb", "data" => "ok", "from" => %{"id" => 42}, "message" => message(fields)}
+      }
+    end
+
+    [fact] = normalized(binding, callback.(Map.put(reply, "message_thread_id", 42))).signals
+    assert fact.data["thread_id"] == nil
+    [fact] = normalized(binding, callback.(topic)).signals
+    assert fact.data["thread_id"] == "9"
   end
 
   test "edited messages and edited channel posts are update facts", %{binding: binding} do

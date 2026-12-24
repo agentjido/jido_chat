@@ -101,12 +101,12 @@ defmodule Jido.Chat.Telegram.Normalizer do
     message_id = message |> field("message_id") |> identifier()
     sender = sender(field(message, "from") || field(message, "sender_chat") || channel_sender(message), context.client)
     text = field(message, "text") || field(message, "caption") || ""
-    thread = message |> field("message_thread_id") |> identifier()
+    thread = topic_id(message)
     service = field(message, "new_chat_members") || field(message, "left_chat_member")
 
     cond do
       topic_service?(message) ->
-        topic_event(context, message, id, room, thread)
+        topic_event(context, message, id, room, message |> field("message_thread_id") |> identifier())
 
       service ->
         service_members(context, message, id, room)
@@ -190,13 +190,21 @@ defmodule Jido.Chat.Telegram.Normalizer do
       "value" => field(payload, "data"),
       "actor_id" => payload |> field("from") |> field("id") |> identifier(),
       "message_id" => message |> field("message_id") |> identifier(),
-      "thread_id" => message |> field("message_thread_id") |> identifier()
+      "thread_id" => topic_id(message)
     }
 
     build(context, ActionReceived, id <> ":callback_query", data)
   end
 
   defp map_item(_context, _kind, _payload, _id), do: Policy.error(:invalid_delivery)
+
+  # Telegram also sets message_thread_id on an ordinary reply, where it names
+  # the replied-to message. Only a message flagged as a topic message belongs
+  # to a forum topic.
+  defp topic_id(message) do
+    if field(message, "is_topic_message") == true,
+      do: message |> field("message_thread_id") |> identifier()
+  end
 
   defp topic_service?(message) do
     Enum.any?(
