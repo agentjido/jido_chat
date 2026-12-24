@@ -30,6 +30,9 @@ defmodule Jido.Chat do
   alias Jido.Chat.Operations.{Definitions, Execution}
   alias Jido.Chat.Signal.Policy
 
+  # Request fields shared by the helpers that post a message.
+  @message_fields [:format, :thread_id, :reply_to_id, :keyboard]
+
   @doc "Returns the explicit public Signal definition list for this domain."
   @spec signal_definitions() :: [module()]
   def signal_definitions do
@@ -139,6 +142,7 @@ defmodule Jido.Chat do
     end
   end
 
+  def execute(%Jido.Chat.Client{}, %Jido.Signal{}, _opts), do: Policy.error(:invalid_options)
   def execute(_, _, _), do: Jido.Chat.Signal.Policy.error(:invalid_request)
 
   defp execution_options(opts) do
@@ -158,8 +162,10 @@ defmodule Jido.Chat do
   @doc """
   Builds and executes a SendMessage Signal for an immutable client.
 
-  Data keys are strings and include `request_id`. Execution options match
-  `execute/3`: private `:options` and an execution `:timeout`.
+  Data keys are strings and include `request_id`. `client_id` defaults to the
+  client's ID; a different value fails with a `:context_mismatch` error. The
+  request Signal uses the client's source, as the other helpers do. Execution
+  options match `execute/3`: private `:options` and an execution `:timeout`.
   """
   @spec send_message(Jido.Chat.Client.t(), map(), keyword()) :: {:ok, Jido.Signal.t()} | {:error, term()}
   def send_message(client, data, opts \\ [])
@@ -167,10 +173,17 @@ defmodule Jido.Chat do
   def send_message(%Jido.Chat.Client{} = client, data, opts)
       when is_map(data) and not is_struct(data) and is_list(opts) do
     with {:ok, request} <-
-           Jido.Chat.Signal.Policy.new(Jido.Chat.Signal.SendMessage, Map.put_new(data, "client_id", client.id)) do
+           Jido.Chat.Signal.Policy.new(
+             Jido.Chat.Signal.SendMessage,
+             Map.put_new(data, "client_id", client.id),
+             %{"source" => client.source}
+           ) do
       execute(client, request, opts)
     end
   end
+
+  def send_message(%Jido.Chat.Client{}, data, _opts) when is_map(data) and not is_struct(data),
+    do: Policy.error(:invalid_options)
 
   def send_message(_, _, _), do: Jido.Chat.Signal.Policy.error(:invalid_request)
 
@@ -180,18 +193,21 @@ defmodule Jido.Chat do
   Options: `:request_id`, `:format`, `:thread_id`, `:reply_to_id`, and `:keyboard`.
   Formats accept `:plain`, `:markdown`, or `:html` (or their string values).
   A request ID is generated when omitted. `:options` holds private adapter options;
-  `:signal_options` holds Signal constructor options, including trace extensions. `:timeout` sets the deadline in milliseconds, or `:infinity`
-  (the default).
+  its `:stream` key is reserved for `stream_text/4`, and the helpers reject it with
+  `:invalid_options`. `:signal_options` holds Signal constructor options, including
+  trace extensions. `:timeout` sets the deadline in milliseconds, or `:infinity`
+  (the default). Options that are not a keyword list fail with `:invalid_options`.
   """
   @spec send_text(Jido.Chat.Client.t(), String.t(), String.t(), keyword()) ::
           {:ok, Jido.Signal.t()} | {:error, term()}
   def send_text(client, room_id, text, opts \\ []) do
-    execute_request(client, Jido.Chat.Signal.SendMessage, %{"room_id" => room_id, "text" => text}, opts, [
-      :format,
-      :thread_id,
-      :reply_to_id,
-      :keyboard
-    ])
+    execute_request(
+      client,
+      Jido.Chat.Signal.SendMessage,
+      %{"room_id" => room_id, "text" => text},
+      opts,
+      @message_fields
+    )
   end
 
   @doc """
@@ -213,7 +229,7 @@ defmodule Jido.Chat do
         Jido.Chat.Signal.StreamText,
         %{"room_id" => room_id},
         opts,
-        [:format, :thread_id, :reply_to_id, :keyboard, :update_interval_ms],
+        @message_fields ++ [:update_interval_ms],
         stream: chunks
       )
     else
@@ -231,14 +247,13 @@ defmodule Jido.Chat do
   @spec send_file(Jido.Chat.Client.t(), String.t(), map(), keyword()) ::
           {:ok, Jido.Signal.t()} | {:error, term()}
   def send_file(client, room_id, source, opts \\ []) do
-    execute_request(client, Jido.Chat.Signal.SendFile, %{"room_id" => room_id, "source" => source}, opts, [
-      :format,
-      :thread_id,
-      :reply_to_id,
-      :keyboard,
-      :caption,
-      :media_kind
-    ])
+    execute_request(
+      client,
+      Jido.Chat.Signal.SendFile,
+      %{"room_id" => room_id, "source" => source},
+      opts,
+      @message_fields ++ [:caption, :media_kind]
+    )
   end
 
   @doc """
@@ -400,6 +415,7 @@ defmodule Jido.Chat do
     end
   end
 
+  defp execute_request(%Jido.Chat.Client{}, _, _, _, _, _), do: Policy.error(:invalid_options)
   defp execute_request(_, _, _, _, _, _), do: Jido.Chat.Signal.Policy.error(:invalid_client)
 
   defp request_value(:format, value) when value in [:plain, :markdown, :html], do: Atom.to_string(value)
@@ -422,6 +438,7 @@ defmodule Jido.Chat do
     _, _ -> Jido.Chat.Signal.Policy.error(:invalid_delivery)
   end
 
+  def normalize(%Jido.Chat.Client{}, _input, _opts), do: Policy.error(:invalid_options)
   def normalize(_, _, _), do: Jido.Chat.Signal.Policy.error(:invalid_client)
 
   @doc "Renders a portable emoji value."

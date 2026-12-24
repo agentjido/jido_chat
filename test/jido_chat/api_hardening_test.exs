@@ -199,6 +199,37 @@ defmodule Jido.Chat.APIHardeningTest do
     refute_receive {:invoked, _, _}
   end
 
+  test "malformed options are reported as invalid options, not as a bad client or request" do
+    client = client()
+
+    for call <- [
+          fn opts -> Chat.send_text(client, "room", "Hello", opts) end,
+          fn opts -> Chat.execute(client, request(), opts) end,
+          fn opts -> Chat.send_message(client, request().data, opts) end,
+          fn opts -> Chat.normalize(client, %{}, opts) end
+        ] do
+      assert {:error, %Chat.Errors.Contract{code: :invalid_options}} = call.(%{timeout: 5})
+    end
+
+    assert {:error, %Chat.Errors.Contract{code: :invalid_options}} =
+             Chat.send_text(client, "room", "Hello", options: [stream: ["chunk"]])
+
+    assert {:error, %Chat.Errors.Contract{code: :invalid_client}} = Chat.send_text(:client, "room", "Hello")
+    refute_receive {:invoked, _, _}
+  end
+
+  test "send_message/3 and send_text/4 build requests with the same client source" do
+    client = client()
+
+    assert {:ok, from_data} = Chat.send_message(client, Map.delete(request().data, "client_id"))
+    assert {:ok, from_text} = Chat.send_text(client, "room", "Hello")
+    assert from_data.source == client.source
+    assert from_text.source == client.source
+
+    assert {:error, %Chat.Errors.Contract{code: :context_mismatch}} =
+             Chat.send_message(client, %{request().data | "client_id" => "other"})
+  end
+
   test "an oversized completion returns a typed failure after one provider call" do
     client = client()
     request = request()
