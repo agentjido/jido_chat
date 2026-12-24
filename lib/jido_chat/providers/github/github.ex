@@ -44,6 +44,8 @@ defmodule Jido.Chat.GitHub do
     [
       Jido.Chat.Signal.MessageReceived,
       Jido.Chat.Signal.MessageUpdated,
+      Jido.Chat.Signal.MessageDeleted,
+      Jido.Chat.Signal.ThreadStarted,
       Jido.Chat.Signal.NormalizationFailed
     ]
   end

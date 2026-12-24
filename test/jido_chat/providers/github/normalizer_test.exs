@@ -66,7 +66,7 @@ defmodule Jido.Chat.GitHub.NormalizerTest do
     assert {:error, _} = Jido.Chat.normalize(client, :invalid)
   end
 
-  # Issue #29: only the created and edited actions are comment messages.
+  # Issue #29: only the created, edited and deleted actions are comment facts.
   test "classifies comment items by action", %{client: client} do
     edited = put_in(@comment["action"], "edited")
     missing = Map.delete(@comment, "action")
@@ -100,5 +100,34 @@ defmodule Jido.Chat.GitHub.NormalizerTest do
     assert failed.data["room_id"] == "agentjido/chat#1"
 
     assert {:ok, %{signals: [%{type: "jido.chat.normalization.failed"}]}} = Jido.Chat.normalize(client, missing_id)
+  end
+
+  test "normalizes deleted comments and opened issues", %{client: client} do
+    deleted = @comment |> put_in(["action"], "deleted") |> Map.put("sender", %{"id" => 7, "login" => "admin"})
+
+    opened = %{
+      "action" => "opened",
+      "repository" => %{"full_name" => "agentjido/chat"},
+      "issue" => %{"number" => 5, "title" => "Bug", "user" => %{"id" => 3, "login" => "reporter"}}
+    }
+
+    reopened = put_in(opened["action"], "reopened")
+    no_repository = Map.delete(opened, "repository")
+
+    assert {:ok, delivery} = Jido.Chat.normalize(client, [deleted, opened, reopened, no_repository])
+    assert [message_deleted, thread_started, unsupported, invalid] = delivery.signals
+
+    assert message_deleted.type == "jido.chat.message.deleted"
+    assert %{"room_id" => "agentjido/chat#1", "message_id" => "9", "actor_id" => "7"} = message_deleted.data
+
+    assert thread_started.type == "jido.chat.thread.started"
+    assert thread_started.subject == Jido.Chat.Signal.Identity.conversation_subject(client.id, "agentjido/chat")
+
+    assert %{"room_id" => "agentjido/chat", "thread_id" => "agentjido/chat#5", "actor_id" => "3", "name" => "Bug"} =
+             thread_started.data
+
+    assert unsupported.data["code"] == "unsupported_item"
+    assert unsupported.data["room_id"] == "agentjido/chat#5"
+    assert invalid.data["code"] == "invalid_item"
   end
 end
