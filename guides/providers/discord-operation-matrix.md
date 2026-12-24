@@ -37,8 +37,8 @@ rewritten by tests.
 | fetch_subject | unsupported | execute | adapter.I2: rejected, zero calls | adapter has no subject projection |
 | get_thread_participants | unsupported | execute | adapter.I2: rejected, zero calls | adapter has no participant pagination implementation |
 | mark_as_read | unsupported | execute | adapter.I2: rejected, zero calls | bot API has no user read-state operation |
-| post_ephemeral | unsupported | execute | adapter.I2: rejected, zero calls | core request has no interaction ID; use native interaction Action |
-| open_modal | unsupported | execute | adapter.I2: rejected, zero calls | core request has no interaction ID; use native interaction Action |
+| post_ephemeral | native | execute | operations tests | type 4 interaction reply with flag 64; needs a private `:interaction` for the same user and room; no DM fallback |
+| open_modal | native | execute | operations tests | type 9 interaction response with one to five text inputs; needs a private `:interaction` for the room |
 | load_options | unsupported | execute | adapter.I2: rejected, zero calls | Discord autocomplete is an interaction response, not a provider query |
 
 ## Extensions and incoming input
@@ -101,8 +101,9 @@ Standalone Discord adapter validation on 2026-10-18, before consolidation:
 | Fresh live UI proof | 1 test passed; four actual interactions |
 | Extra direct-message delivery | blocked by Discord `forbidden`; OpenDm passed |
 
-The capability matrix has 16 native core operations, seven unsupported core
-operations, and three native extension Actions.
+The capability matrix has 18 native core operations, five unsupported core
+operations, and three native extension Actions. PostEphemeral and OpenModal
+were added after the live results above and have local tests only.
 
 Live UI evidence from 2026-10-18, `agentjido-test / bridge`:
 

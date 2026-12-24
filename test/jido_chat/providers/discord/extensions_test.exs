@@ -90,4 +90,59 @@ defmodule Jido.Chat.Discord.ExtensionsTest do
     assert {:error, :missing_public_key} = Jido.Chat.Discord.Webhook.verify(client(), body, headers)
     assert {:error, :invalid_signature} = Jido.Chat.Discord.Webhook.verify(c, body, [{nil, nil}, :bad])
   end
+
+  def keep(private, target) do
+    send(target, {:kept, private})
+    :ok
+  end
+
+  def refuse(_private), do: {:error, :full}
+
+  test "webhook handling answers PING, normalizes interactions, and builds HTTP responses" do
+    alias Jido.Chat.Discord.Webhook
+    {public, private} = :crypto.generate_key(:eddsa, :ed25519)
+    c = %{client() | credentials: %{token: "test-secret", public_key: Base.encode16(public)}}
+
+    signed = fn body ->
+      signature = :crypto.sign(:eddsa, :none, "100" <> body, [private, :ed25519]) |> Base.encode16()
+      [{"x-signature-timestamp", "100"}, {"x-signature-ed25519", signature}]
+    end
+
+    ping = ~s({"type":1})
+    assert {:ok, :ping} = result = Webhook.handle(c, ping, signed.(ping))
+    assert Webhook.response(result) == %{status: 200, body: %{"type" => 1}}
+
+    body =
+      Jason.encode!(%{
+        "type" => 3,
+        "id" => "909",
+        "application_id" => "bot",
+        "channel_id" => "202",
+        "token" => "interaction-token",
+        "member" => %{"user" => %{"id" => "404"}},
+        "data" => %{"custom_id" => "proof"}
+      })
+
+    assert {:ok, delivery} =
+             result = Webhook.handle(c, body, signed.(body), interaction_sink: {__MODULE__, :keep, [self()]})
+
+    assert [%{type: "jido.chat.action.received", data: %{"interaction_id" => "909"}} = fact] = delivery.signals
+    refute Jason.encode!(Jido.Signal.Codec.to_map(fact)) =~ "interaction-token"
+    assert Webhook.response(result) == %{status: 202, body: nil}
+
+    assert_receive {:kept,
+                    %Jido.Chat.Discord.Interaction{interaction_id: "909", room_id: "202", user_id: "404"} = control}
+
+    assert control.token == "interaction-token"
+
+    assert {:error, :interaction_rejected} =
+             Webhook.handle(c, body, signed.(body), interaction_sink: {__MODULE__, :refuse, []})
+
+    assert {:error, :invalid_signature} = result = Webhook.handle(c, body, signed.(ping))
+    assert Webhook.response(result) == %{status: 401, body: %{"error" => "invalid_signature"}}
+    assert Webhook.response({:error, :missing_public_key}).status == 401
+
+    assert {:error, :invalid_body} = result = Webhook.handle(c, "[]", signed.("[]"))
+    assert Webhook.response(result) == %{status: 400, body: %{"error" => "invalid_request"}}
+  end
 end

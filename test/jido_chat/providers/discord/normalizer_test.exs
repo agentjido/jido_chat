@@ -13,7 +13,8 @@ defmodule Jido.Chat.Discord.NormalizerTest do
     assert %Jido.Signal.Catalog{} = Jido.Chat.Discord.catalog()
     assert :ok = Jido.Chat.Adapter.validate_capabilities(c.adapter)
     assert c.adapter.capabilities().send_message == :native
-    assert c.adapter.capabilities().post_ephemeral == :unsupported
+    assert c.adapter.capabilities().post_ephemeral == :native
+    assert c.adapter.capabilities().get_user == :unsupported
     assert nil == Process.whereis(Jido)
   end
 

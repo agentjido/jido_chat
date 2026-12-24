@@ -126,11 +126,55 @@ sink a second time. It remembers the last 1,024 IDs, and a restarted worker
 remembers none. Cleanup must also cover failed admission and shutdown.
 
 Neither normalization nor the Source places tokens in Signals. The Source
-does not acknowledge or answer interactions. For HTTP interaction input, use
-`Jido.Chat.Discord.Webhook.verify(client, exact_body, headers)` before decoding
-and calling `Jido.Chat.normalize/2`. For a REST response, construct the same
-private control from the verified input, the configured client/bot identity, and
-the local receipt time. The host owns HTTP responses and protocol ACKs.
+does not acknowledge or answer interactions.
+
+## HTTP interactions
+
+When the application has an Interactions Endpoint URL, Discord sends
+interactions to the host's HTTP server instead of the Gateway. The host owns the
+server; `Jido.Chat.Discord.Webhook` handles one request without I/O:
+
+```elixir
+result =
+  Jido.Chat.Discord.Webhook.handle(client, raw_body, headers,
+    interaction_sink: {HostModule, :put, [host_name]}
+  )
+
+%{status: status, body: body} = Jido.Chat.Discord.Webhook.response(result)
+# Send status with body as JSON, or with no body when body is nil.
+```
+
+`handle/4` checks the signature, decodes the JSON body, answers Discord's PING
+with `{:ok, :ping}`, and normalizes any other interaction to `{:ok, delivery}`.
+The optional sink receives the private `Jido.Chat.Discord.Interaction` before
+normalization, as with the Gateway Source; a sink failure returns
+`{:error, :interaction_rejected}`. `response/1` returns `200` with a PONG body for
+PING, `202` with no body for an accepted interaction, `401` for a bad signature
+or missing public key, and `400` otherwise. After a `202`, answer the interaction
+within three seconds with RespondInteraction, PostEphemeral, or OpenModal.
+
+`Webhook.verify(client, exact_body, headers)` alone checks the signature. It
+reads the application's hex-encoded Ed25519 public key from
+`credentials: %{public_key: key}` and returns `:ok`,
+`{:error, :invalid_signature}`, or `{:error, :missing_public_key}`.
+
+## Ephemeral replies and modals
+
+Core `PostEphemeral` and `OpenModal` answer an interaction, so both need a private
+`Jido.Chat.Discord.Interaction` in the `:interaction` execution option, with the
+same checks as RespondInteraction. Without one they fail with outcome
+`not_attempted` and no I/O.
+
+- `PostEphemeral` sends an interaction reply with the ephemeral flag (64). The
+  control's `user_id` must equal the request's `user_id`, and its room must equal
+  the request's `thread_id` or `room_id`. The result is the sent message.
+- `OpenModal` opens a Discord modal from a `Jido.Chat.Modal` with one to five
+  `text_input` elements. Other element kinds are rejected before I/O. The
+  result is `%{"opened" => true, "id" => interaction_id}`; the submission arrives
+  as a `jido.chat.modal.submitted` fact.
+
+Neither falls back to a direct message. Use `OpenDm` and `SendMessage` when a
+host wants that.
 
 Core Chat supports messages, files, edits, deletes, typing, reactions, direct
 rooms, thread creation, message queries, metadata, and downloads. `ListThreads`

@@ -2,7 +2,7 @@ defmodule Jido.Chat.Discord.Adapter do
   @moduledoc "Stateless Discord adapter for Chat Actions and Signals."
   use Jido.Chat.Adapter
 
-  @native ~w(send_message stream_text send_file edit_message delete_message start_typing fetch_metadata fetch_thread fetch_message download_file open_dm create_thread add_reaction remove_reaction fetch_messages list_threads)a
+  @native ~w(send_message stream_text send_file edit_message delete_message start_typing fetch_metadata fetch_thread fetch_message download_file open_dm create_thread add_reaction remove_reaction fetch_messages list_threads post_ephemeral open_modal)a
   alias Jido.Chat.Discord
   alias Jido.Chat.Discord.{Operations, Signal}
   alias Jido.Chat.Operations.Builtins
