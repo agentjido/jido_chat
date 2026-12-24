@@ -138,6 +138,9 @@ defmodule Jido.Chat.Discord.ExtensionsTest do
     assert {:error, :interaction_rejected} =
              Webhook.handle(c, body, signed.(body), interaction_sink: {__MODULE__, :refuse, []})
 
+    assert {:ok, %Jido.Chat.Delivery{}} = Webhook.handle(c, body, signed.(body))
+    refute_received {:kept, _}
+
     assert {:error, :invalid_signature} = result = Webhook.handle(c, body, signed.(ping))
     assert Webhook.response(result) == %{status: 401, body: %{"error" => "invalid_signature"}}
     assert Webhook.response({:error, :missing_public_key}).status == 401

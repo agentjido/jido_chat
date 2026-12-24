@@ -297,6 +297,16 @@ defmodule Jido.Chat.Discord.OperationsTest do
     assert failed.data["outcome"] == "not_attempted"
     refute_received {:post, _, _}
 
+    respond = %{"room_id" => "202", "interaction_id" => "909", "response_type" => 4}
+
+    assert {:error, %Jido.Chat.Error{signal: failed}} =
+             Jido.Chat.execute(c, request(Jido.Chat.Discord.Signal.RespondInteraction, respond),
+               options: [interaction: :not_a_control]
+             )
+
+    assert failed.data["outcome"] == "not_attempted"
+    refute_received {:post, _, _}
+
     c = observed(%{"resource" => %{}})
 
     assert {:error, %Jido.Chat.Error{}} =
