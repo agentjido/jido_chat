@@ -301,6 +301,33 @@ defmodule Jido.Chat.Signal.AdapterTest do
     assert failure.data["provider_kind"] == "message"
   end
 
+  test "malformed items become per-item failures instead of failing the delivery", %{client: client} do
+    bad_items = [
+      put_in(message(2, "x"), ["envelope", "dataMessage", "attachments"], ["not-a-map"]),
+      put_in(message(3, "x"), ["envelope", "dataMessage", "attachments"], [%URI{path: "/a"}]),
+      %{"envelope" => %URI{path: "/a"}},
+      put_in(message(4, "x"), ["envelope", "dataMessage"], %URI{path: "/a"}),
+      put_in(message(5, "x"), ["envelope", "syncMessage"], %URI{path: "/a"})
+      |> pop_in(["envelope", "dataMessage"])
+      |> elem(1),
+      %{{:tuple, :key} => 1}
+    ]
+
+    quoted_struct = put_in(message(6, "kept"), ["envelope", "dataMessage", "quote"], %URI{path: "/q"})
+
+    assert {:ok, delivery} =
+             Jido.Chat.normalize(client, [message(1, "first")] ++ bad_items ++ [quoted_struct])
+
+    assert Enum.map(delivery.signals, & &1.type) ==
+             ["jido.chat.message.received"] ++
+               List.duplicate("jido.chat.normalization.failed", length(bad_items)) ++
+               ["jido.chat.message.received"]
+
+    failures = Enum.filter(delivery.signals, &(&1.type == "jido.chat.normalization.failed"))
+    assert Enum.map(failures, & &1.data["item_index"]) == Enum.to_list(1..length(bad_items))
+    refute Map.has_key?(List.last(delivery.signals).data, "reply_to_id")
+  end
+
   test "enforces delivery limits and canonicalizes struct input", %{client: client} do
     assert {:error, %Jido.Chat.Errors.Contract{code: :signal_too_large}} =
              Jido.Chat.normalize(client, message(5, String.duplicate("x", 300_000)))

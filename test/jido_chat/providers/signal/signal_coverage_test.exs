@@ -3,7 +3,6 @@ defmodule Jido.Chat.Signal.SignalCoverageTest do
   @moduletag capture_log: true
 
   alias Jido.Chat.Client
-  alias Jido.Chat.Errors.Contract
   alias Jido.Chat.Signal.{Adapter, Operations}
 
   defmodule Transport do
@@ -70,9 +69,12 @@ defmodule Jido.Chat.Signal.SignalCoverageTest do
     refute failure.data["item_id"] == hd(other.signals).data["item_id"]
   end
 
-  test "an attachment entry that is not an object makes the delivery invalid", %{client: client} do
-    assert {:error, %Contract{code: :invalid_delivery}} =
+  test "an attachment entry that is not an object makes the item fail", %{client: client} do
+    assert {:ok, %{signals: [failure]}} =
              Jido.Chat.normalize(client, message(1, %{"attachments" => ["not-an-object"]}))
+
+    assert failure.type == "jido.chat.normalization.failed"
+    assert failure.data["code"] == "invalid_item"
   end
 
   test "file sources that cannot become Signal attachments fail before provider I/O", %{client: client} do
