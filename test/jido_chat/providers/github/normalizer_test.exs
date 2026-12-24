@@ -66,6 +66,25 @@ defmodule Jido.Chat.GitHub.NormalizerTest do
     assert {:error, _} = Jido.Chat.normalize(client, :invalid)
   end
 
+  # Issue #29: only the created and edited actions are comment messages.
+  test "classifies comment items by action", %{client: client} do
+    edited = put_in(@comment["action"], "edited")
+    missing = Map.delete(@comment, "action")
+    unknown = put_in(@comment["action"], "pinned")
+
+    assert {:ok, delivery} = Jido.Chat.normalize(client, [@comment, edited, missing, unknown])
+    assert [created, updated, no_action, other] = delivery.signals
+    assert created.type == "jido.chat.message.received"
+    assert updated.type == "jido.chat.message.updated"
+
+    for {failed, index} <- [{no_action, 2}, {other, 3}] do
+      assert failed.type == "jido.chat.normalization.failed"
+      assert failed.data["code"] == "unsupported_item"
+      assert failed.data["item_index"] == index
+      assert failed.data["room_id"] == "agentjido/chat#1"
+    end
+  end
+
   # Issue #28: one comment without an ID must not fail the whole delivery.
   test "reports a comment without an ID and keeps the other items", %{client: client} do
     missing_id = put_in(@comment["comment"]["id"], nil)

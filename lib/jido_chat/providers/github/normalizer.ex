@@ -40,7 +40,7 @@ defmodule Jido.Chat.GitHub.Normalizer do
     comment = item["comment"]
     issue = item["issue"]
     repo = item["repository"] || %{}
-    action = item["action"] || "created"
+    action = item["action"]
     room_id = room(repo, issue)
 
     if comment_event?(comment, room_id, action) do
