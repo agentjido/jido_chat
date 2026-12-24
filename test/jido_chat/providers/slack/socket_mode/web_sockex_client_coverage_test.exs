@@ -101,6 +101,56 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClientCoverageTest do
     Supervisor.stop(supervisor)
   end
 
+  test "the socket closes when its owner stops and keeps its state out of OTP reports", ctx do
+    peer =
+      Task.async(fn ->
+        {socket, _headers} = accept(ctx.listener)
+        assert {8, _} = read_client_frame(socket)
+        :gen_tcp.close(socket)
+      end)
+
+    test_pid = self()
+
+    owner =
+      spawn(fn ->
+        {:ok, socket} = WebSockexClient.connect(ctx.url, self())
+        send(test_pid, {:socket, socket})
+
+        receive do
+          {:socket_mode, ^socket, :connected} -> send(test_pid, :connected)
+        end
+
+        receive do
+          :stop -> :ok
+        end
+      end)
+
+    assert_receive {:socket, socket}
+    assert_receive :connected
+    ref = Process.monitor(socket)
+    assert {:status, ^socket, _, status} = :sys.get_status(socket)
+    assert inspect(status) =~ ~s({"State", :redacted})
+    refute inspect(status) =~ "owner_monitor"
+
+    send(owner, :stop)
+    assert :ok = Task.await(peer)
+    assert_receive {:DOWN, ^ref, :process, ^socket, _}
+  end
+
+  test "a non-atom disconnect reason reaches the owner as a safe category", ctx do
+    peer =
+      Task.async(fn ->
+        {socket, _headers} = accept(ctx.listener)
+        :ok = :gen_tcp.send(socket, <<0x88, 2, 4000::16>>)
+        :gen_tcp.close(socket)
+      end)
+
+    assert {:ok, socket} = WebSockexClient.connect(ctx.url, self())
+    assert_receive {:socket_mode, ^socket, :connected}
+    assert :ok = Task.await(peer)
+    assert_receive {:socket_mode, ^socket, {:disconnected, :connection_failure}}
+  end
+
   defp accept(listener) do
     {:ok, socket} = :gen_tcp.accept(listener, 2_000)
     {:ok, {:http_request, :GET, {:abs_path, "/socket"}, _}} = :gen_tcp.recv(socket, 0, 2_000)

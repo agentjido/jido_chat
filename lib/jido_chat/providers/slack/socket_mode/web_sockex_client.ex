@@ -18,7 +18,7 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
   def connect(url, owner, opts \\ [])
       when is_binary(url) and is_pid(owner) and is_list(opts) do
     with :ok <- Dependencies.slack_socket() do
-      WebSockex.start(url, __MODULE__, %{owner: owner}, socket_options(opts))
+      WebSockex.start(url, __MODULE__, %{owner: owner}, connection_options(url, opts))
     end
   end
 
@@ -27,17 +27,41 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
   def start_link(url, owner, opts \\ [])
       when is_binary(url) and is_pid(owner) and is_list(opts) do
     with :ok <- Dependencies.slack_socket() do
-      WebSockex.start_link(url, __MODULE__, %{owner: owner}, socket_options(opts))
+      WebSockex.start_link(url, __MODULE__, %{owner: owner}, connection_options(url, opts))
     end
   end
 
-  defp socket_options(opts) do
+  # A `wss` connection verifies the server certificate against the OS CA store and
+  # checks the host name, whatever the installed WebSockex defaults are. Callers can
+  # still pass their own `:ssl_options`, or `insecure: true` for a test server.
+  @doc false
+  @spec connection_options(String.t(), keyword()) :: keyword()
+  def connection_options(url, opts) when is_binary(url) and is_list(opts) do
     opts
     |> Keyword.drop([:headers])
+    |> Keyword.put_new(:insecure, false)
+    |> put_verified_ssl_options(URI.parse(url))
     |> Keyword.put_new(:async, true)
     |> Keyword.put_new(:handle_initial_conn_failure, true)
     |> maybe_put_extra_headers(normalize_headers(opts[:headers]))
   end
+
+  defp put_verified_ssl_options(opts, %URI{scheme: "wss"}) do
+    if opts[:insecure] == true do
+      opts
+    else
+      Keyword.put_new_lazy(opts, :ssl_options, fn ->
+        [
+          verify: :verify_peer,
+          cacerts: :public_key.cacerts_get(),
+          depth: 4,
+          customize_hostname_check: [match_fun: :public_key.pkix_verify_hostname_match_fun(:https)]
+        ]
+      end)
+    end
+  end
+
+  defp put_verified_ssl_options(opts, _uri), do: opts
 
   @doc "Sends one text frame on an open socket."
   @spec send_text(term(), String.t()) :: :ok | {:error, term()}
@@ -57,8 +81,9 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
   @doc false
   @spec handle_connect(term(), map()) :: {:ok, map()}
   def handle_connect(_conn, state) do
+    Process.flag(:sensitive, true)
     send(state.owner, {:socket_mode, self(), :connected})
-    {:ok, state}
+    {:ok, Map.put_new_lazy(state, :owner_monitor, fn -> Process.monitor(state.owner) end)}
   end
 
   @doc false
@@ -86,7 +111,9 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
   @doc false
   @spec handle_disconnect(map(), map()) :: {:ok, map()}
   def handle_disconnect(status, state) do
-    send(state.owner, {:socket_mode, self(), {:disconnected, status.reason}})
+    Process.flag(:sensitive, true)
+    reason = if is_atom(status.reason), do: status.reason, else: :connection_failure
+    send(state.owner, {:socket_mode, self(), {:disconnected, reason}})
     {:ok, state}
   end
 
@@ -100,11 +127,17 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
   def handle_pong(_frame, state), do: {:ok, state}
 
   @doc false
-  @spec handle_info(term(), term()) :: {:ok, term()}
+  @spec handle_info(term(), term()) :: {:ok, term()} | {:close, term()}
+  def handle_info({:DOWN, ref, :process, _, _}, %{owner_monitor: ref} = state), do: {:close, state}
+
   def handle_info(message, state) do
     Logger.error("No handle_info/2 clause in #{__MODULE__} provided for #{inspect(message)}")
     {:ok, state}
   end
+
+  @doc false
+  @spec format_status(term(), list()) :: keyword()
+  def format_status(_reason, [_dictionary, _state]), do: [data: [{"State", :redacted}]]
 
   @doc false
   @spec terminate(term(), term()) :: :ok

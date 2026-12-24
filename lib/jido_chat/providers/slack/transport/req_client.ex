@@ -132,6 +132,14 @@ defmodule Jido.Chat.Slack.Transport.ReqClient do
 
   @impl true
   def download_file(token, url, opts) do
+    case URI.parse(url) do
+      %URI{scheme: "https", host: "files.slack.com", userinfo: nil} -> download_slack_file(token, url, opts)
+      _ -> {:error, {:not_attempted, :invalid_media_reference}}
+    end
+  end
+
+  # Req drops the authorization header when a redirect leaves files.slack.com.
+  defp download_slack_file(token, url, opts) do
     request = [
       method: :get,
       url: url,
@@ -148,8 +156,8 @@ defmodule Jido.Chat.Slack.Transport.ReqClient do
       {:ok, %{__struct__: Req.Response, status: status, body: body}} when status in 200..299 ->
         {:error, {:invalid_download_body, body}}
 
-      {:ok, %{__struct__: Req.Response, status: status, body: body}} ->
-        {:error, {:http_error, status, body}}
+      {:ok, %{__struct__: Req.Response} = response} ->
+        http_error(response)
 
       {:error, reason} ->
         {:error, reason}
@@ -243,13 +251,32 @@ defmodule Jido.Chat.Slack.Transport.ReqClient do
       {:ok, %{__struct__: Req.Response, status: status, body: body}} when status in 200..299 ->
         normalize_response(body)
 
-      {:ok, %{__struct__: Req.Response, status: status, body: body}} ->
-        {:error, {:http_error, status, body}}
+      {:ok, %{__struct__: Req.Response} = response} ->
+        http_error(response)
 
       {:error, reason} ->
         {:error, reason}
     end
   end
+
+  # Slack sends Retry-After in seconds with HTTP 429.
+  defp http_error(%{status: 429, body: body} = response) do
+    case response |> Req.Response.get_header("retry-after") |> List.first() |> parse_seconds() do
+      nil -> {:error, {:http_error, 429, body}}
+      seconds -> {:error, {:http_error, 429, body, %{retry_after_ms: seconds * 1_000}}}
+    end
+  end
+
+  defp http_error(%{status: status, body: body}), do: {:error, {:http_error, status, body}}
+
+  defp parse_seconds(value) when is_binary(value) do
+    case Integer.parse(String.trim(value)) do
+      {seconds, ""} when seconds >= 0 -> seconds
+      _ -> nil
+    end
+  end
+
+  defp parse_seconds(_), do: nil
 
   defp normalize_response(%{"ok" => true} = body), do: {:ok, body}
 

@@ -8,7 +8,11 @@ defmodule Jido.Chat.Slack.Operations do
   @doc false
   @spec invoke(atom(), Client.t(), Jido.Signal.t(), keyword()) :: {:ok, map()} | {:error, term()}
   def invoke(:load_options, %Client{adapter: Adapter} = client, request, opts) do
-    call(:load_options, client, nil, request.data, Keyword.merge(client.config, opts))
+    opts = Keyword.merge(client.config, opts)
+
+    with :ok <- validate_options(opts) do
+      call(:load_options, client, nil, request.data, opts)
+    end
   end
 
   def invoke(
@@ -20,7 +24,8 @@ defmodule Jido.Chat.Slack.Operations do
       when is_binary(token) and token != "" do
     opts = Keyword.merge(client.config, opts)
 
-    with :ok <- check_transport(client.transport, opts) do
+    with :ok <- validate_options(opts),
+         :ok <- check_transport(client.transport, opts) do
       operation |> call(client, token, request.data, opts) |> classify()
     end
   end
@@ -30,17 +35,61 @@ defmodule Jido.Chat.Slack.Operations do
 
   def invoke(_, _, _, _), do: {:error, {:not_attempted, :unsupported}}
 
+  @unauthorized ~w(invalid_auth not_authed token_revoked token_expired account_inactive)
+  @forbidden ~w(missing_scope no_permission not_in_channel restricted_action)
+  @not_found ~w(channel_not_found message_not_found user_not_found thread_not_found file_not_found)
+  @http_codes %{401 => :unauthorized, 403 => :forbidden, 404 => :not_found, 429 => :rate_limited}
+
   defp classify({:error, :not_found}), do: {:error, {:rejected, :not_found}}
 
-  defp classify({:error, {:slack_api_error, code, _}} = error) do
-    case code do
-      "message_not_found" -> {:error, {:rejected, :not_found}}
-      code when code in ["invalid_blocks", "invalid_blocks_format"] -> {:error, {:rejected, :provider_failure}}
+  # Slack answered with ok: false, so the request was rejected.
+  defp classify({:error, {:slack_api_error, code, _}}) do
+    category =
+      cond do
+        code in @unauthorized -> :unauthorized
+        code in @forbidden -> :forbidden
+        code in @not_found -> :not_found
+        code == "ratelimited" -> :rate_limited
+        true -> :provider_failure
+      end
+
+    {:error, {:rejected, category}}
+  end
+
+  defp classify({:error, {:http_error, 429, _body, %{retry_after_ms: _} = hints}}),
+    do: {:error, {:rejected, :rate_limited, hints}}
+
+  defp classify({:error, {:http_error, status, _body}} = error) do
+    case @http_codes do
+      %{^status => code} -> {:error, {:rejected, code}}
       _ -> error
     end
   end
 
+  # The request may have reached Slack, so its outcome is unknown.
+  defp classify({:error, %{__struct__: Req.TransportError, reason: :timeout}}), do: {:error, {:unknown, :timeout, %{}}}
+
   defp classify(result), do: result
+
+  # Slack Web API options keep the keyword shape shared by every provider. Each known
+  # key is type-checked before I/O, as the standalone adapter's option structs did.
+  @boolean_options [:mrkdwn, :reply_broadcast, :unfurl_links, :unfurl_media, :inclusive, :include_num_members]
+  @string_options [:username, :icon_emoji, :icon_url, :base_url, :trigger_id, :thread_ts, :cursor]
+  @block_options [:blocks, :attachments]
+  @integer_options [:limit, :max_pages, :page_size]
+
+  defp validate_options(opts) do
+    case Enum.find(opts, fn {key, value} -> not is_nil(value) and not valid_option?(key, value) end) do
+      nil -> :ok
+      {key, _} -> {:error, {:not_attempted, {:invalid_option, key}}}
+    end
+  end
+
+  defp valid_option?(key, value) when key in @boolean_options, do: is_boolean(value)
+  defp valid_option?(key, value) when key in @string_options, do: is_binary(value) and value != ""
+  defp valid_option?(key, value) when key in @block_options, do: is_list(value) or is_binary(value)
+  defp valid_option?(key, value) when key in @integer_options, do: is_integer(value) and value > 0
+  defp valid_option?(_key, _value), do: true
 
   defp check_transport(ReqClient, opts), do: Dependencies.req(Keyword.get(opts, :req, Req))
   defp check_transport(_custom, _opts), do: :ok
@@ -49,6 +98,20 @@ defmodule Jido.Chat.Slack.Operations do
     case Jido.Chat.Adapter.render_stream(opts[:stream]) do
       text when is_binary(text) -> send_message(client, token, data, text, opts)
       _ -> {:error, :invalid_stream}
+    end
+  end
+
+  defp call(:send_card, client, token, data, opts) do
+    case Renderer.card(data["card"]) do
+      {:ok, rendered} ->
+        opts = opts |> Keyword.put(:blocks, rendered.blocks) |> optional_keyword(:thread_ts, data["thread_id"])
+
+        with {:ok, raw} <- client.transport.send_message(token, data["room_id"], rendered.text, opts) do
+          message(raw, data["room_id"], "sent")
+        end
+
+      {:error, reason} ->
+        {:error, {:not_attempted, reason}}
     end
   end
 
@@ -166,7 +229,7 @@ defmodule Jido.Chat.Slack.Operations do
       result(:resource, %{"content_base64" => Base.encode64(bytes)})
     else
       {:error, _} = error -> error
-      _ -> {:error, :invalid_resource_reference}
+      _ -> {:error, {:not_attempted, :invalid_resource_reference}}
     end
   end
 
@@ -561,7 +624,7 @@ defmodule Jido.Chat.Slack.Operations do
 
   defp trusted_download_url?(url) when is_binary(url) do
     uri = URI.parse(url)
-    uri.scheme == "https" and uri.userinfo == nil and uri.host in ["files.slack.com", "files.slack-edge.com"]
+    uri.scheme == "https" and uri.userinfo == nil and uri.host == "files.slack.com"
   end
 
   defp trusted_download_url?(_), do: false

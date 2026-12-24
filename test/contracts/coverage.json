@@ -10,6 +10,11 @@
       "coverage": 1.0,
       "covered": 20
     },
+    "jido_chat_slack": {
+      "active": 18,
+      "coverage": 1.0,
+      "covered": 18
+    },
     "jido_chat_telegram": {
       "active": 18,
       "coverage": 1.0,
@@ -577,6 +582,222 @@
         }
       }
     },
+    "jido_chat_slack.actions": {
+      "active": 4,
+      "app": "jido_chat_slack",
+      "coverage": 1.0,
+      "covered": 4,
+      "form": "light",
+      "obligations": {
+        "jido_chat_slack.actions.I1": {
+          "failing": 0,
+          "kind": "persisted_format",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test all twenty-one native core Actions accept serialized requests through Jido.Exec"
+          ]
+        },
+        "jido_chat_slack.actions.I2": {
+          "failing": 0,
+          "kind": "functional",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test SendCard is one native Action with Block Kit content and per-client authorization"
+          ]
+        },
+        "jido_chat_slack.actions.I3": {
+          "failing": 0,
+          "kind": "security",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test foreign, malformed, rejected and network failures are safe and typed"
+          ]
+        },
+        "jido_chat_slack.actions.I4": {
+          "failing": 0,
+          "kind": "ordering",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test a Flow runs the core message and the Slack card in order and stops after a failed dependency"
+          ]
+        }
+      }
+    },
+    "jido_chat_slack.adapter": {
+      "active": 4,
+      "app": "jido_chat_slack",
+      "coverage": 1.0,
+      "covered": 4,
+      "form": "light",
+      "obligations": {
+        "jido_chat_slack.adapter.I1": {
+          "failing": 0,
+          "kind": "functional",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test discovery declares 21 native and 2 unsupported operations, one card Action and 14 facts"
+          ]
+        },
+        "jido_chat_slack.adapter.I2": {
+          "failing": 0,
+          "kind": "ordering",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test every native operation calls its Slack method with the requesting Client's credentials"
+          ]
+        },
+        "jido_chat_slack.adapter.I3": {
+          "failing": 0,
+          "kind": "functional",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test facade helpers run their shared Actions and unsupported helpers make no request"
+          ]
+        },
+        "jido_chat_slack.adapter.I4": {
+          "failing": 0,
+          "kind": "security",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test mistyped options, foreign or untrusted resources and URL files make no request"
+          ]
+        }
+      }
+    },
+    "jido_chat_slack.signals": {
+      "active": 4,
+      "app": "jido_chat_slack",
+      "coverage": 1.0,
+      "covered": 4,
+      "form": "light",
+      "obligations": {
+        "jido_chat_slack.signals.I1": {
+          "failing": 0,
+          "kind": "persisted_format",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test the card request, completion and failure identities and fields are fixed"
+          ]
+        },
+        "jido_chat_slack.signals.I2": {
+          "failing": 0,
+          "kind": "security",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test Chat policy rejects private values and valid cards round trip through the Client catalog"
+          ]
+        },
+        "jido_chat_slack.signals.I3": {
+          "failing": 0,
+          "kind": "functional",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test all fourteen admitted fact families match fixed fixtures and omit private values"
+          ]
+        },
+        "jido_chat_slack.signals.I4": {
+          "failing": 0,
+          "kind": "ordering",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test normalization is stable across input forms, scoped per Client and complete or rejected"
+          ]
+        }
+      }
+    },
+    "jido_chat_slack.source": {
+      "active": 6,
+      "app": "jido_chat_slack",
+      "coverage": 1.0,
+      "covered": 6,
+      "form": "light",
+      "obligations": {
+        "jido_chat_slack.source.I1": {
+          "failing": 0,
+          "kind": "security",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test the Source is push mode, declares only admitted facts and is keyed by a hashed app token"
+          ]
+        },
+        "jido_chat_slack.source.I2": {
+          "failing": 0,
+          "kind": "ordering",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test the envelope is acknowledged after admission, duplicates are suppressed and filtered rooms are acked"
+          ]
+        },
+        "jido_chat_slack.source.I3": {
+          "failing": 0,
+          "kind": "ordering",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test rejected input is not acknowledged and sessions recover with a fresh connection"
+          ]
+        },
+        "jido_chat_slack.source.I4": {
+          "failing": 0,
+          "kind": "security",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test responses, signatures and url_verification go through explicit host helpers"
+          ]
+        },
+        "jido_chat_slack.source.I5": {
+          "failing": 0,
+          "kind": "ordering",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test a Socket Mode message reaches the Agent route and its reply Action sends one Slack reply"
+          ]
+        },
+        "jido_chat_slack.source.I6": {
+          "failing": 0,
+          "kind": "security",
+          "passing": 1,
+          "status": "active",
+          "testable": true,
+          "tests": [
+            "test OTP reports omit the private frame, state and exception values"
+          ]
+        }
+      }
+    },
     "jido_chat_telegram.actions": {
       "active": 6,
       "app": "jido_chat_telegram",
@@ -794,8 +1015,8 @@
   },
   "covenant": "0.2.0",
   "totals": {
-    "active": 63,
+    "active": 81,
     "coverage": 1.0,
-    "covered": 63
+    "covered": 81
   }
 }

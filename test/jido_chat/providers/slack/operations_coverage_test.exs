@@ -113,18 +113,45 @@ defmodule Jido.Chat.Slack.OperationsCoverageTest do
       assert failure(slack_missing, :delete_message) == {:not_found, "rejected"}
     end
 
-    test "invalid Block Kit is a rejected provider failure while other Slack errors stay unknown" do
-      for code <- ["invalid_blocks", "invalid_blocks_format"] do
+    test "Slack API errors are rejected with a safe category" do
+      for {code, category} <- [
+            {"invalid_blocks", :provider_failure},
+            {"invalid_blocks_format", :provider_failure},
+            {"expired_trigger_id", :provider_failure},
+            {"invalid_auth", :unauthorized},
+            {"not_authed", :unauthorized},
+            {"token_revoked", :unauthorized},
+            {"missing_scope", :forbidden},
+            {"not_in_channel", :forbidden},
+            {"channel_not_found", :not_found},
+            {"user_not_found", :not_found},
+            {"ratelimited", :rate_limited}
+          ] do
         value = client(%{send_message: {:error, {:slack_api_error, code, %{"ok" => false}}}})
-        assert failure(value, :send_message) == {:provider_failure, "rejected"}
+        assert failure(value, :send_message) == {category, "rejected"}
+        request = operation_request(value, :send_message)
+        assert Adapter.invoke(value, request, []) == {:error, {:rejected, category}}
+      end
+    end
+
+    test "HTTP statuses map to categories and a 429 keeps its retry delay" do
+      for {status, category} <- [{401, :unauthorized}, {403, :forbidden}, {404, :not_found}, {429, :rate_limited}] do
+        value = client(%{send_message: {:error, {:http_error, status, "body"}}})
+        assert failure(value, :send_message) == {category, "rejected"}
       end
 
-      other = client(%{send_message: {:error, {:slack_api_error, "channel_not_found", %{}}}})
-      assert failure(other, :send_message) == {:provider_failure, "unknown"}
+      limited = client(%{send_message: {:error, {:http_error, 429, "slow", %{retry_after_ms: 30_000}}}})
+      assert {:error, %Jido.Chat.Error{code: :rate_limited, signal: failed}} = run(limited, :send_message, %{}, [])
+      assert failed.data["retry_after_ms"] == 30_000
+      assert failed.data["outcome"] == "rejected"
 
-      request = operation_request(other, :send_message)
+      unavailable = client(%{send_message: {:error, {:http_error, 503, "offline"}}})
+      assert failure(unavailable, :send_message) == {:provider_failure, "unknown"}
+    end
 
-      assert {:error, {:slack_api_error, "channel_not_found", %{}}} = Adapter.invoke(other, request, [])
+    test "a transport timeout has an unknown outcome" do
+      value = client(%{send_message: {:error, Req.TransportError.exception(reason: :timeout)}})
+      assert failure(value, :send_message) == {:timeout, "unknown"}
     end
 
     test "a transport failure on an acknowledgement is not reported as acknowledged" do
@@ -200,12 +227,12 @@ defmodule Jido.Chat.Slack.OperationsCoverageTest do
              }
     end
 
-    test "a download transport failure is returned unchanged" do
+    test "a download HTTP failure is classified" do
       value = client(%{download_file: {:error, {:http_error, 403, "denied"}}})
       reference = %{"client_id" => value.id, "kind" => "media", "id" => "https://files.slack.com/F1"}
       request = operation_request(value, :download_file, %{"resource_ref" => reference})
 
-      assert {:error, {:http_error, 403, "denied"}} = Adapter.invoke(value, request, [])
+      assert {:error, {:rejected, :forbidden}} = Adapter.invoke(value, request, [])
       assert_received {:download_file, ["xoxb-ops", "https://files.slack.com/F1", _]}
     end
   end
@@ -292,7 +319,7 @@ defmodule Jido.Chat.Slack.OperationsCoverageTest do
         })
 
       request = operation_request(value, :get_thread_participants)
-      assert {:error, {:slack_api_error, "user_not_found", _}} = Adapter.invoke(value, request, [])
+      assert {:error, {:rejected, :not_found}} = Adapter.invoke(value, request, [])
     end
 
     test "thread pagination stops at the configured page limit" do
@@ -371,8 +398,7 @@ defmodule Jido.Chat.Slack.OperationsCoverageTest do
       value = client(%{open_modal: {:error, {:slack_api_error, "expired_trigger_id", %{}}}})
       request = operation_request(value, :open_modal)
 
-      assert {:error, {:slack_api_error, "expired_trigger_id", _}} =
-               Adapter.invoke(value, request, trigger_id: "TR1")
+      assert {:error, {:rejected, :provider_failure}} = Adapter.invoke(value, request, trigger_id: "TR1")
     end
   end
 

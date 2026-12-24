@@ -3,7 +3,10 @@ defmodule Jido.Chat.Slack.SocketModeWorker do
   Connection worker for Slack Socket Mode envelopes.
 
   The worker opens a Socket Mode connection and emits inner payloads through
-  `sink_mfa`. It acknowledges an envelope only after the sink accepts it.
+  `sink_mfa`. It acknowledges an envelope only after the sink accepts it, so the
+  sink always runs before the acknowledgement. A sink that returns an error, an
+  unexpected value, raises, throws, or exits leaves the envelope unacknowledged
+  and the worker connected; Slack then redelivers the envelope.
   """
 
   use GenServer
@@ -235,6 +238,10 @@ defmodule Jido.Chat.Slack.SocketModeWorker do
   defp invoke_sink({module, function, base_args}, payload, opts)
        when is_atom(module) and is_atom(function) and is_list(base_args) and is_list(opts) do
     apply(module, function, base_args ++ [payload, opts])
+  rescue
+    _ -> {:error, :sink_failed}
+  catch
+    _, _ -> {:error, :sink_failed}
   end
 
   defp invoke_sink(_sink_mfa, _payload, _opts), do: {:error, :invalid_sink_mfa}

@@ -197,6 +197,23 @@ defmodule Jido.Chat.Slack.Transport.ReqClientCoverageTest do
     defp upload, do: %{body: "bytes", filename: "a.txt"}
   end
 
+  describe "rate limits" do
+    test "a 429 carries Slack's Retry-After delay in milliseconds" do
+      stub(fn _, _, _ -> {429, "slow down", [{"retry-after", "30"}]} end)
+
+      assert {:error, {:http_error, 429, "slow down", %{retry_after_ms: 30_000}}} =
+               ReqClient.send_message("xoxb", "C1", "hi", opts())
+
+      stub(fn _, _, _ -> {429, "slow down", [{"retry-after", "soon"}]} end)
+      assert {:error, {:http_error, 429, "slow down"}} = ReqClient.send_message("xoxb", "C1", "hi", opts())
+
+      stub(fn :get, _, _ -> {429, "slow down", [{"retry-after", "2"}]} end)
+
+      assert {:error, {:http_error, 429, "slow down", %{retry_after_ms: 2_000}}} =
+               ReqClient.download_file("xoxb", "https://files.slack.com/F1", opts())
+    end
+  end
+
   describe "downloads" do
     test "HTTP and transport failures are explicit" do
       stub(fn :get, _, _ -> {404, "missing"} end)
@@ -208,6 +225,35 @@ defmodule Jido.Chat.Slack.Transport.ReqClientCoverageTest do
 
       assert {:error, %Req.TransportError{reason: :timeout}} =
                ReqClient.download_file("xoxb", "https://files.slack.com/F1", opts())
+    end
+
+    test "only HTTPS files.slack.com URLs are requested with the bot token" do
+      stub(fn _, url, _ -> flunk("unexpected request to #{url}") end)
+
+      for url <- [
+            "https://files.slack-edge.com/F1",
+            "http://files.slack.com/F1",
+            "https://user:pass@files.slack.com/F1",
+            "https://files.slack.com.example.com/F1",
+            "https://example.com/files.slack.com/F1",
+            "files.slack.com/F1"
+          ] do
+        assert {:error, {:not_attempted, :invalid_media_reference}} = ReqClient.download_file("xoxb", url, opts())
+        refute_received {:http, _, _, _, _}
+      end
+    end
+
+    test "a redirect away from files.slack.com does not carry the bot token" do
+      stub(fn
+        :get, "https://files.slack.com/F1", _ -> {302, "", [{"location", "https://cdn.example.com/F1"}]}
+        :get, "https://cdn.example.com/F1", _ -> {200, "bytes", [{"content-type", "application/octet-stream"}]}
+      end)
+
+      assert {:ok, "bytes"} = ReqClient.download_file("xoxb", "https://files.slack.com/F1", opts())
+      assert_received {:http, :get, "https://files.slack.com/F1", _, first}
+      assert first["authorization"] == ["Bearer xoxb"]
+      assert_received {:http, :get, "https://cdn.example.com/F1", _, second}
+      refute Map.has_key?(second, "authorization")
     end
 
     test "an XHTML sign-in page is rejected while other content types are bytes" do
