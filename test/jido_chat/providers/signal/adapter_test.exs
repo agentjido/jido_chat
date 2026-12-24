@@ -243,6 +243,33 @@ defmodule Jido.Chat.Signal.AdapterTest do
              Jido.Chat.fetch_metadata(send_only, "group:group-1")
   end
 
+  test "every native capability has a working operation", %{client: client} do
+    # Ties @native to Operations: adding a native operation without a clause,
+    # or a clause without declaring it, fails here.
+    calls = %{
+      send_message: fn -> Jido.Chat.send_text(client, "+15555550100", "hi") end,
+      send_file: fn ->
+        Jido.Chat.send_file(client, "+15555550100", %{
+          "content_base64" => Base.encode64("x"),
+          "filename" => "x.txt"
+        })
+      end,
+      fetch_metadata: fn -> Jido.Chat.fetch_metadata(client, "group:group-1") end
+    }
+
+    native = for {operation, :native} <- Adapter.capabilities(), do: operation
+    assert Enum.sort(native) == Enum.sort(Map.keys(calls))
+
+    for {operation, call} <- calls do
+      assert {{:ok, _}, ^operation} = {call.(), operation}
+    end
+
+    for {operation, :unsupported} <- Adapter.capabilities() do
+      assert {:error, {:not_attempted, :unsupported}} =
+               Operations.invoke(operation, client, %{data: %{"room_id" => "+15555550100"}}, [])
+    end
+  end
+
   test "normalizes messages, quotes, groups, and attachment references", %{client: client} do
     payload =
       message(1_776_000_000, "hello")
