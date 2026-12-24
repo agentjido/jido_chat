@@ -116,10 +116,13 @@ defmodule Jido.Chat.Slack.AdapterTest do
     assert {:ok, downloaded} = Jido.Chat.execute(value, request)
     assert downloaded.data["result"]["content_base64"] == Base.encode64("file bytes")
 
-    untrusted = Map.put(reference, "id", "https://example.com/private")
-    request = operation_request(value, :download_file, %{"resource_ref" => untrusted})
-    assert {:error, _} = Jido.Chat.execute(value, request)
-    refute_receive {:download_file, _, "https://example.com/private", _}
+    for url <- ["https://example.com/private", "https://files.slack-edge.com/F1", "http://files.slack.com/F1"] do
+      untrusted = Map.put(reference, "id", url)
+      request = operation_request(value, :download_file, %{"resource_ref" => untrusted})
+      assert {:error, %Jido.Chat.Error{signal: failed}} = Jido.Chat.execute(value, request)
+      assert failed.data["outcome"] == "not_attempted"
+      refute_received {:download_file, _, ^url, _}
+    end
 
     assert {:error, _} = Jido.Chat.execute(value, modal)
     refute_receive {:open_modal, _, _, _, _}

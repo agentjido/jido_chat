@@ -166,7 +166,7 @@ defmodule Jido.Chat.Slack.Operations do
       result(:resource, %{"content_base64" => Base.encode64(bytes)})
     else
       {:error, _} = error -> error
-      _ -> {:error, :invalid_resource_reference}
+      _ -> {:error, {:not_attempted, :invalid_resource_reference}}
     end
   end
 
@@ -561,7 +561,7 @@ defmodule Jido.Chat.Slack.Operations do
 
   defp trusted_download_url?(url) when is_binary(url) do
     uri = URI.parse(url)
-    uri.scheme == "https" and uri.userinfo == nil and uri.host in ["files.slack.com", "files.slack-edge.com"]
+    uri.scheme == "https" and uri.userinfo == nil and uri.host == "files.slack.com"
   end
 
   defp trusted_download_url?(_), do: false

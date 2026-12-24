@@ -132,6 +132,14 @@ defmodule Jido.Chat.Slack.Transport.ReqClient do
 
   @impl true
   def download_file(token, url, opts) do
+    case URI.parse(url) do
+      %URI{scheme: "https", host: "files.slack.com", userinfo: nil} -> download_slack_file(token, url, opts)
+      _ -> {:error, {:not_attempted, :invalid_media_reference}}
+    end
+  end
+
+  # Req drops the authorization header when a redirect leaves files.slack.com.
+  defp download_slack_file(token, url, opts) do
     request = [
       method: :get,
       url: url,

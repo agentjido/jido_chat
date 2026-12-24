@@ -210,6 +210,35 @@ defmodule Jido.Chat.Slack.Transport.ReqClientCoverageTest do
                ReqClient.download_file("xoxb", "https://files.slack.com/F1", opts())
     end
 
+    test "only HTTPS files.slack.com URLs are requested with the bot token" do
+      stub(fn _, url, _ -> flunk("unexpected request to #{url}") end)
+
+      for url <- [
+            "https://files.slack-edge.com/F1",
+            "http://files.slack.com/F1",
+            "https://user:pass@files.slack.com/F1",
+            "https://files.slack.com.example.com/F1",
+            "https://example.com/files.slack.com/F1",
+            "files.slack.com/F1"
+          ] do
+        assert {:error, {:not_attempted, :invalid_media_reference}} = ReqClient.download_file("xoxb", url, opts())
+        refute_received {:http, _, _, _, _}
+      end
+    end
+
+    test "a redirect away from files.slack.com does not carry the bot token" do
+      stub(fn
+        :get, "https://files.slack.com/F1", _ -> {302, "", [{"location", "https://cdn.example.com/F1"}]}
+        :get, "https://cdn.example.com/F1", _ -> {200, "bytes", [{"content-type", "application/octet-stream"}]}
+      end)
+
+      assert {:ok, "bytes"} = ReqClient.download_file("xoxb", "https://files.slack.com/F1", opts())
+      assert_received {:http, :get, "https://files.slack.com/F1", _, first}
+      assert first["authorization"] == ["Bearer xoxb"]
+      assert_received {:http, :get, "https://cdn.example.com/F1", _, second}
+      refute Map.has_key?(second, "authorization")
+    end
+
     test "an XHTML sign-in page is rejected while other content types are bytes" do
       stub(fn :get, _, _ -> {200, "<html/>", [{"content-type", "Application/XHTML+xml"}]} end)
 
