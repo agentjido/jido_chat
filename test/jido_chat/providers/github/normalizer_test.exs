@@ -102,6 +102,36 @@ defmodule Jido.Chat.GitHub.NormalizerTest do
     assert {:ok, %{signals: [%{type: "jido.chat.normalization.failed"}]}} = Jido.Chat.normalize(client, missing_id)
   end
 
+  test "reports items with malformed field types on their own", %{client: client} do
+    opened = %{"action" => "opened", "repository" => %{"full_name" => "a/b"}, "issue" => %{"number" => 2}}
+
+    malformed = [
+      Map.put(@comment, "issue", "x"),
+      put_in(@comment["comment"]["id"], %{"x" => 1}),
+      put_in(@comment["comment"]["user"], "nope"),
+      put_in(@comment["comment"]["user"], %{"id" => %{"x" => 1}}),
+      put_in(@comment["issue"]["number"], %{"x" => 1}),
+      put_in(@comment["issue"]["title"], ["x"]),
+      put_in(@comment["repository"]["full_name"], String.duplicate("a", 2_049)),
+      put_in(@comment["repository"]["full_name"], <<0xFF>>),
+      @comment |> put_in(["action"], "deleted") |> Map.put("sender", "nope"),
+      @comment |> put_in(["action"], "deleted") |> Map.put("sender", %{"id" => [1]}),
+      put_in(opened["issue"]["user"], "nope"),
+      put_in(opened["issue"]["user"], %{"id" => %{"x" => 1}}),
+      put_in(opened["repository"]["full_name"], ""),
+      Map.put(opened, "sender", 1)
+    ]
+
+    for bad <- malformed do
+      assert {:ok, delivery} = Jido.Chat.normalize(client, [@comment, bad]), inspect(bad)
+      assert [received, failed] = delivery.signals
+      assert received.type == "jido.chat.message.received"
+      assert failed.type == "jido.chat.normalization.failed"
+      assert failed.data["code"] == "invalid_item", inspect(bad)
+      assert failed.data["item_index"] == 1
+    end
+  end
+
   test "normalizes deleted comments and opened issues", %{client: client} do
     deleted = @comment |> put_in(["action"], "deleted") |> Map.put("sender", %{"id" => 7, "login" => "admin"})
 

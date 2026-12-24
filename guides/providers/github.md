@@ -157,7 +157,7 @@ classified by their `action`:
 | Issue comment, `deleted` | `MessageDeleted`, with the webhook sender as `actor_id` |
 | Issue, `opened` | `ThreadStarted` in the repository room, with the issue room as `thread_id` |
 | Any other or missing action, or another payload | `NormalizationFailed`, code `unsupported_item` |
-| A known action the fact schema rejects, such as a comment without an ID | `NormalizationFailed`, code `invalid_item` |
+| A known action the fact schema rejects, such as a comment without an ID, a field of the wrong type (a string `issue`, a map ID, a non-object `user` or `sender`) or a repository name that cannot be a Room ID | `NormalizationFailed`, code `invalid_item` |
 
 Each item fails on its own and keeps its index, so the other items in the
 delivery are kept. Normalization is deterministic: the same input gives the

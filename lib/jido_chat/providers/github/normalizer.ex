@@ -15,6 +15,9 @@ defmodule Jido.Chat.GitHub.Normalizer do
     ThreadStarted
   }
 
+  # The byte limit of an external Room ID in a conversation subject.
+  @max_room_bytes 2_048
+
   @comment_actions %{"created" => MessageReceived, "edited" => MessageUpdated, "deleted" => MessageDeleted}
 
   @spec normalize(Client.t(), term()) :: {:ok, Delivery.t()} | {:error, term()}
@@ -24,8 +27,6 @@ defmodule Jido.Chat.GitHub.Normalizer do
 
     with {:ok, signals} <- map_items(client, delivery_id, items),
          do: Delivery.new(client, delivery_id, signals)
-  catch
-    _, _ -> Policy.error(:invalid_delivery)
   end
 
   def normalize(_, _), do: Policy.error(:invalid_delivery)
@@ -50,17 +51,31 @@ defmodule Jido.Chat.GitHub.Normalizer do
   defp map_item(client, delivery_id, item, index) when is_map(item) do
     {kind, room_id} = classify(item)
 
-    if kind == :unsupported do
-      failure(client, delivery_id, item, index, "unsupported_item", room_id)
-    else
-      # An item the Signal schema rejects, such as a comment without an ID, fails on its own.
-      with {:error, _reason} <- item_signal(kind, client, delivery_id, item, room_id),
-           do: failure(client, delivery_id, item, index, "invalid_item", room_id)
+    cond do
+      kind == :unsupported ->
+        failure(client, delivery_id, item, index, "unsupported_item", room_id)
+
+      not well_formed?(item) ->
+        failure(client, delivery_id, item, index, "invalid_item", room_id)
+
+      true ->
+        # An item the Signal schema rejects, such as a comment without an ID, fails on its own.
+        with {:error, _reason} <- item_signal(kind, client, delivery_id, item, room_id),
+             do: failure(client, delivery_id, item, index, "invalid_item", room_id)
     end
   end
 
   defp map_item(client, delivery_id, item, index),
     do: failure(client, delivery_id, item, index, "unsupported_item", nil)
+
+  # Payload values are untrusted. A user or sender a fact reads must be an object when
+  # present; other field types are left to the Signal schema, which rejects them.
+  defp well_formed?(item) do
+    Enum.all?(
+      [item["sender"], field(item["issue"], "user"), field(item["comment"], "user")],
+      &(is_nil(&1) or is_map(&1))
+    )
+  end
 
   # issue_comment events carry a comment; issues events carry only the issue. Only the
   # listed actions are facts, so a missing or unknown action is unsupported.
@@ -104,14 +119,14 @@ defmodule Jido.Chat.GitHub.Normalizer do
         "room_id" => room_id,
         "thread_id" => room(item["repository"], issue)
       }
-      |> optional("actor_id", identifier(get_in(issue, ["user", "id"])))
+      |> optional("actor_id", identifier(field(issue["user"], "id")))
       |> optional("name", issue["title"])
 
     signal(client, ThreadStarted, room_id, data)
   end
 
   defp comment_data(data, MessageDeleted, item),
-    do: optional(data, "actor_id", identifier(get_in(item, ["sender", "id"])))
+    do: optional(data, "actor_id", identifier(field(item["sender"], "id")))
 
   defp comment_data(data, definition, %{"comment" => comment} = item) do
     data
@@ -125,7 +140,7 @@ defmodule Jido.Chat.GitHub.Normalizer do
   defp maybe_received(data, MessageReceived, comment, issue) do
     data
     |> Map.put("conversation_kind", "thread")
-    |> optional("conversation_name", issue && issue["title"])
+    |> optional("conversation_name", field(issue, "title"))
     |> optional("timestamp", comment["created_at"])
   end
 
@@ -150,14 +165,19 @@ defmodule Jido.Chat.GitHub.Normalizer do
     definition.new(data, source: client.source, subject: subject)
   end
 
+  # Payload values are untrusted: a Room ID that cannot be a Signal subject is no room.
   defp room(%{"full_name" => full_name}, %{"number" => number})
-       when is_binary(full_name) and not is_nil(number),
-       do: full_name <> "#" <> to_string(number)
+       when is_binary(full_name) and (is_integer(number) or is_binary(number)),
+       do: valid_room(full_name <> "#" <> to_string(number))
 
   defp room(_, _), do: nil
 
-  defp repository(%{"full_name" => full_name}) when is_binary(full_name), do: full_name
+  defp repository(%{"full_name" => full_name}) when is_binary(full_name), do: valid_room(full_name)
   defp repository(_), do: nil
+
+  defp valid_room(room_id) do
+    if room_id != "" and byte_size(room_id) <= @max_room_bytes and String.valid?(room_id), do: room_id
+  end
 
   defp item_id(item), do: "github:item:" <> digest(item)
 
