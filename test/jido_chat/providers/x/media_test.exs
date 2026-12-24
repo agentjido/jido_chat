@@ -104,6 +104,55 @@ defmodule Jido.Chat.X.MediaTest do
     refute Map.has_key?(plain.data, "media")
   end
 
+  test "odd media fields are left out instead of failing the message", %{client: client} do
+    payload = %{
+      "data" => [v2_event("m4", ["a", "b"])],
+      "includes" => %{
+        "media" => [
+          %{
+            "media_key" => "a",
+            "type" => "audio",
+            "url" => "https://x/clip",
+            "mime_type" => "Audio/MPEG; codecs=x",
+            "width" => -1,
+            "duration_ms" => "long"
+          },
+          %{"media_key" => "b", "type" => "photo", "url" => "https://x/noext", "mime_type" => "not a type"},
+          "not-a-map"
+        ]
+      }
+    }
+
+    assert {:ok, %{signals: [signal]}} = Jido.Chat.normalize(client, payload)
+    assert [audio, photo] = signal.data["media"]
+    assert audio["kind"] == "audio"
+    assert audio["media_type"] == "audio/mpeg"
+    refute Map.has_key?(audio, "width")
+    refute Map.has_key?(audio, "duration")
+    assert photo["kind"] == "image"
+    refute Map.has_key?(photo, "media_type")
+
+    for includes <- [%{"media" => "oops"}, "oops"] do
+      assert {:ok, %{signals: [signal]}} =
+               Jido.Chat.normalize(client, %{"data" => [v2_event("m5", ["a"])], "includes" => includes})
+
+      refute Map.has_key?(signal.data, "media")
+    end
+
+    no_key = %{
+      "type" => "message_create",
+      "id" => "m6",
+      "message_create" => %{
+        "sender_id" => "u2",
+        "message_data" => %{"text" => "x", "attachment" => %{"media" => %{"type" => "other", "url" => "https://x/f"}}}
+      }
+    }
+
+    assert {:ok, %{signals: [signal]}} = Jido.Chat.normalize(client, no_key)
+    assert [%{"kind" => "file"} = file] = signal.data["media"]
+    refute Map.has_key?(file, "metadata")
+  end
+
   test "fetched messages and history pages carry media", %{client: client} do
     response = %{"data" => v2_event("m1", ["3_1"]), "includes" => includes()}
 

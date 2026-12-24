@@ -19,6 +19,8 @@ defmodule Jido.Chat.X.WebhookTest do
 
     for headers <- [
           %{},
+          nil,
+          [:not_a_pair],
           [{"x-twitter-webhooks-signature", sign(body <> " ")}],
           %{"x-twitter-webhooks-signature" => "x"}
         ] do
