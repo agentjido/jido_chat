@@ -154,7 +154,8 @@ defmodule Jido.Chat.Signal.Transport.CliClient do
   end
 
   defp timestamp_from_output(output) when is_binary(output) do
-    case Regex.run(~r/\b\d{10,}\b/, output) do
+    # `send` prints the timestamp on its own line. Warnings can contain phone numbers.
+    case Regex.run(~r/^\d{10,}$/m, output) do
       [timestamp | _] -> timestamp
       _ -> nil
     end

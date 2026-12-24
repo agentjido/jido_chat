@@ -69,6 +69,36 @@ defmodule Jido.Chat.Signal.SourceTest do
              )
   end
 
+  test "loads a receiver module before checking its receive support" do
+    beam_dir =
+      Path.join(System.tmp_dir!(), "jido_signal_beams_#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(beam_dir)
+    on_exit(fn -> File.rm_rf(beam_dir) end)
+
+    module =
+      :"Elixir.Jido.Chat.Signal.SourceTest.UnloadedReceiver#{System.unique_integer([:positive])}"
+
+    [{^module, beam}] =
+      Code.compile_quoted(
+        quote do
+          defmodule unquote(module) do
+            def receive_messages(_account, _opts), do: {:ok, []}
+          end
+        end
+      )
+
+    File.write!(Path.join(beam_dir, "#{module}.beam"), beam)
+    :code.purge(module)
+    :code.delete(module)
+    true = Code.prepend_path(beam_dir)
+    on_exit(fn -> Code.delete_path(beam_dir) end)
+    refute :code.is_loaded(module)
+
+    client = Client.new!(Adapter, id: "signal-source-unloaded")
+    assert {:ok, [], nil} = Source.read(client, nil, receiver: module)
+  end
+
   test "keeps an empty cursor and reports receive boundary errors" do
     client = Client.new!(Adapter, id: "signal-source-errors")
 
