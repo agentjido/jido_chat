@@ -143,9 +143,15 @@ facts. Media carries an opaque `resource_ref` for `Jido.Chat.download_file/3`.
 Signals never carry credentials, QR data, Amarula structs, media keys or
 download URLs.
 
+Inbound batches, including history sync chunks, are admitted in deliveries of
+at most 100 items and split further when a delivery is over 1 MiB or has more
+than 20 `NormalizationFailed` facts.
+
 A `:lifecycle_mfa` callback receives sanitized connection status maps with
 `category: :connection_lifecycle` and a `presentation`. It is not a chat Signal
-path. After a managed storage outage the worker reconnects once storage is
+path. Events include `:input_dropped` (the Sensor or admission callback did not
+accept a delivery; the worker keeps running), `:storage_unavailable` and
+`:error`. After a managed storage outage the worker reconnects once storage is
 ready; if that connect fails it reports `:error` with `status: :failed` and
 does not retry, because repeated linked-device connects risk an account ban.
 Call `ConnectionWorker.reconnect/1` to try again.

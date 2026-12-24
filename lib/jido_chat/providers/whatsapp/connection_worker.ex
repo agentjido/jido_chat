@@ -18,6 +18,11 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
 
   Each connect waits at most `:connect_timeout_ms` (default 30,000, allowed
   range 1..300,000). A connect that completes later is stopped.
+
+  Inbound batches are admitted in deliveries of at most 100 items, split
+  further when a delivery exceeds its size or failure limit. A delivery the
+  Sensor or admission callback does not accept with `:ok` is dropped with an
+  `:input_dropped` lifecycle event; the worker keeps running.
   Lifecycle actions never become chat messages. See the WhatsApp provider guide.
   """
 
@@ -28,6 +33,8 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
   alias Jido.Chat.WhatsApp.Transport.AmarulaClient
 
   @storage_retry_interval 100
+  @delivery_items 100
+  @splittable [:too_many_signals, :too_many_failures, :delivery_too_large]
   @default_connect_timeout 30_000
 
   @type callback_mfa :: {module(), atom(), [term()]}
@@ -630,32 +637,45 @@ defmodule Jido.Chat.WhatsApp.ConnectionWorker do
     _, _ -> :failed
   end
 
+  # A provider batch (a history sync chunk in particular) can exceed one
+  # delivery's limits, so it is admitted in deliveries of at most 100 items.
+  # A rejected delivery is dropped with a lifecycle notice; it never stops the
+  # worker, because a restart would reconnect the linked device.
   defp admission_result(messages, metadata, state) do
-    case emit_messages(messages, metadata, state) do
-      :ok -> state
-      {:error, _} -> {:stop, :input_rejected, state}
-    end
-  end
-
-  defp emit_messages(messages, metadata, state) do
     aliases = account_jids(state)
 
-    payloads =
-      Enum.map(messages, fn msg ->
-        msg
-        |> Message.to_payload(Map.put(metadata, :profile, state.profile))
-        |> Map.put(:account_jids, aliases)
-        |> normalize_sender(state)
-      end)
+    messages
+    |> Enum.map(fn msg ->
+      msg
+      |> Message.to_payload(Map.put(metadata, :profile, state.profile))
+      |> Map.put(:account_jids, aliases)
+      |> normalize_sender(state)
+    end)
+    |> Enum.chunk_every(@delivery_items)
+    |> Enum.each(&emit_payloads(&1, state))
 
-    with {:ok, delivery} <-
-           Jido.Chat.normalize(state.client, payloads,
-             conn: state.conn,
-             profile: state.profile,
-             transport: state.transport
-           ),
-         :ok <- admit(state.admission, delivery.signals) do
-      :ok
+    state
+  end
+
+  defp emit_payloads(payloads, state) do
+    case Jido.Chat.normalize(state.client, payloads,
+           conn: state.conn,
+           profile: state.profile,
+           transport: state.transport
+         ) do
+      {:ok, delivery} ->
+        case admit(state.admission, delivery.signals) do
+          :ok -> :ok
+          _ -> notify(state, :input_dropped)
+        end
+
+      {:error, %{code: code}} when code in @splittable and length(payloads) > 1 ->
+        {first, second} = Enum.split(payloads, div(length(payloads), 2))
+        emit_payloads(first, state)
+        emit_payloads(second, state)
+
+      _ ->
+        notify(state, :input_dropped)
     end
   end
 
