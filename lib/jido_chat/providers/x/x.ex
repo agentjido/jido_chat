@@ -24,11 +24,27 @@ defmodule Jido.Chat.X do
   @spec adapter() :: module()
   def adapter, do: Adapter
 
-  @doc "Returns provider-specific request and Action pairs."
-  @spec operations() :: []
+  @doc "Returns the webhook helper module."
+  @spec webhook() :: module()
+  def webhook, do: Jido.Chat.X.Webhook
+
+  @doc "Returns native X Actions. X has none; core Actions are in `Jido.Chat.actions/0`."
+  @spec actions() :: [module()]
+  def actions, do: []
+
+  @doc "Returns native X request and Action pairs. X has none."
+  @spec operations() :: [{module(), module()}]
   def operations, do: []
+
+  @doc "Returns native X request, completion, and failure definitions. X has none."
+  @spec signal_definitions() :: [module()]
+  def signal_definitions, do: []
+
+  @doc "Builds a catalog with the core Chat definitions."
+  @spec catalog() :: Jido.Signal.Catalog.t()
+  def catalog, do: Jido.Signal.Catalog.new!(Jido.Chat.signal_definitions() ++ signal_definitions())
 
   @doc "Returns the incoming facts normalized by X."
   @spec event_definitions() :: [module()]
-  defdelegate event_definitions, to: Adapter
+  def event_definitions, do: [Jido.Chat.Signal.MessageReceived, Jido.Chat.Signal.NormalizationFailed]
 end

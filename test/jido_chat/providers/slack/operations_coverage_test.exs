@@ -154,6 +154,16 @@ defmodule Jido.Chat.Slack.OperationsCoverageTest do
       assert failure(value, :send_message) == {:timeout, "unknown"}
     end
 
+    test "a request that never reached Slack was not attempted" do
+      for reason <- [:econnrefused, :nxdomain, :ehostunreach, :enetunreach] do
+        value = client(%{send_message: {:error, Req.TransportError.exception(reason: reason)}})
+        assert failure(value, :send_message) == {:provider_failure, "not_attempted"}
+      end
+
+      closed = client(%{send_message: {:error, Req.TransportError.exception(reason: :closed)}})
+      assert failure(closed, :send_message) == {:provider_failure, "unknown"}
+    end
+
     test "a transport failure on an acknowledgement is not reported as acknowledged" do
       value = client(%{add_reaction: {:error, :timeout}})
       assert {:error, :timeout} = Adapter.invoke(value, operation_request(value, :add_reaction), [])

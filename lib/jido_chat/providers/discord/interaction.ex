@@ -33,8 +33,11 @@ defmodule Jido.Chat.Discord.Interaction do
   def capture(client, event, {module, function, args}) when is_atom(module) and is_atom(function) and is_list(args) do
     bot_id = client.config[:bot_id]
 
-    with %{"type" => type, "id" => id, "application_id" => ^bot_id, "channel_id" => room, "token" => token} <- event,
+    with %{"type" => type, "id" => id, "application_id" => ^bot_id, "channel_id" => channel, "token" => token} <- event,
          true <- type in [2, 3, 5],
+         true <- is_binary(channel),
+         # Match the fact's room: a known thread uses its parent channel.
+         room = Jido.Chat.Discord.Normalizer.room(event),
          true <- Enum.all?([bot_id, id, room, token], &(is_binary(&1) and &1 != "")),
          :ok <-
            apply(module, function, [

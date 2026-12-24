@@ -201,6 +201,7 @@ defmodule Jido.Chat.Signal.AdapterTest do
       {%Req.TransportError{reason: :timeout}, :timeout, "unknown"},
       {:timeout, :timeout, "unknown"},
       {%Req.TransportError{reason: :econnrefused}, :provider_failure, "not_attempted"},
+      {%Req.TransportError{reason: :enetunreach}, :provider_failure, "not_attempted"},
       {{:signal_cli_error, :enoent}, :provider_failure, "not_attempted"},
       {{:signal_cli_error, 1, "failed"}, :provider_failure, "unknown"},
       {{:unsupported_remote_attachment, "https://x"}, :unsupported, "not_attempted"}

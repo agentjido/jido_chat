@@ -92,7 +92,10 @@ it, but a new worker has no saved Gateway session. No durable replay is promised
 The Source normalizes messages, edits, deletes, reactions, thread creation,
 slash commands, components, and modal submissions. It learns active thread
 parents from Gateway guild and thread events. A known thread uses its parent
-room as `room_id` and its channel ID as `thread_id`.
+room as `room_id` and its channel ID as `thread_id`. Slash command and component
+facts carry the same pair; the core modal submission fact has no `thread_id`.
+The private `Jido.Chat.Discord.Interaction` uses the same `room_id`, so answer an
+interaction with the fact's `room_id`.
 
 Core edit, delete, reaction, and single-message query requests have no
 `thread_id`. Direct SDK calls must use the thread channel as `room_id` for
@@ -179,7 +182,7 @@ decodes the body itself can build the private control from the verified input:
 %Jido.Chat.Discord.Interaction{
   client_id: client.id,
   bot_id: client.config[:bot_id],
-  room_id: input["channel_id"],
+  room_id: input["parent_id"] || input["channel_id"],
   interaction_id: input["id"],
   token: input["token"],
   received_at: System.monotonic_time(:millisecond),
@@ -199,7 +202,7 @@ same checks as RespondInteraction. Without one they fail with outcome
 
 - `PostEphemeral` sends an interaction reply with the ephemeral flag (64). The
   control's `user_id` must equal the request's `user_id`, and its room must equal
-  the request's `thread_id` or `room_id`. The result is the sent message.
+  the request's `room_id`. The result is the sent message.
 - `OpenModal` opens a Discord modal from a `Jido.Chat.Modal` with one to five
   `text_input` elements. Other element kinds are rejected before I/O. The
   result is `%{"opened" => true, "id" => interaction_id}`; the submission arrives
@@ -224,6 +227,15 @@ payloads stay out of public Signals. Remote URL uploads are unsupported.
 HTTP retries belong to the host. A rate limit rejection returns a failure
 Signal with `retry_after_ms`. Do not repeat an operation with an unknown outcome
 without a host policy for duplicate side effects.
+
+| Provider result | Code | Outcome |
+| --- | --- | --- |
+| HTTP 401, 403, 404 | `unauthorized`, `forbidden`, `not_found` | `rejected` |
+| HTTP 429 | `rate_limited` with `retry_after_ms` | `rejected` |
+| Other HTTP 4xx | `provider_failure` | `rejected` |
+| HTTP 5xx or another transport failure | `provider_failure` | `unknown` |
+| Request timeout | `timeout` | `unknown`: Discord may have received the request |
+| Connection refused, DNS failure, unreachable host | `provider_failure` | `not_attempted` |
 
 ## Validation
 

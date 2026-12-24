@@ -69,6 +69,11 @@ defmodule Jido.Chat.Slack.Operations do
   # The request may have reached Slack, so its outcome is unknown.
   defp classify({:error, %{__struct__: Req.TransportError, reason: :timeout}}), do: {:error, {:unknown, :timeout, %{}}}
 
+  # The connection never opened, so Slack did not receive the request.
+  defp classify({:error, %{__struct__: Req.TransportError, reason: reason}})
+       when reason in [:econnrefused, :nxdomain, :ehostunreach, :enetunreach],
+       do: {:error, {:not_attempted, reason}}
+
   defp classify(result), do: result
 
   # Slack Web API options keep the keyword shape shared by every provider. Each known

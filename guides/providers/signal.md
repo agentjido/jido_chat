@@ -34,7 +34,8 @@ I/O.
   `not_found` when the account is not a member.
 - `reply_to_id` quotes the original message. A direct reply quotes the peer.
   signal-cli needs the original author for a quote, so a group reply is sent
-  unquoted unless the private `quote_author` option names the sender.
+  unquoted unless the private `quote_author` option names the sender. The
+  result carries `reply_to_id` only when the quote was sent.
 - Signal has no threads; a group is its own room. A request's `thread_id` is
   accepted for portability, but it is not sent and not echoed in the result.
 - `send_file` sends one attachment from inline `content_base64` or a local

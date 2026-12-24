@@ -254,6 +254,21 @@ defmodule Jido.Chat.Discord.OperationsTest do
     assert {:error, _} = Jido.Chat.download_file(client(), ref)
   end
 
+  test "a CDN download timeout keeps the timeout code and an unknown outcome" do
+    c =
+      client(fn _, _, _, _ -> {:ok, %{"attachments" => [%{"id" => "9", "url" => "https://cdn.discordapp.com/f"}]}} end)
+
+    ref = %{"client_id" => c.id, "kind" => "media", "id" => "discord://attachment/202/101/9"}
+    adapter = fn req -> {req, %Req.TransportError{reason: :timeout}} end
+
+    assert {:error, %Jido.Chat.Error{code: :timeout, signal: failed}} =
+             Jido.Chat.download_file(c, ref,
+               options: [adapter: Jido.Chat.Discord.TestHTTP, finch_private: [discord_test_handler: adapter]]
+             )
+
+    assert failed.data["outcome"] == "unknown"
+  end
+
   defp observed(response) do
     test = self()
 
@@ -311,6 +326,59 @@ defmodule Jido.Chat.Discord.OperationsTest do
 
     assert {:error, %Jido.Chat.Error{}} =
              Jido.Chat.execute(c, request(Jido.Chat.Signal.PostEphemeral, data), options: [interaction: control])
+  end
+
+  @doc false
+  def keep_interaction(private, target) do
+    send(target, {:kept, private})
+    :ok
+  end
+
+  test "an interaction in a known thread answers through the fact's room" do
+    test = self()
+    c = observed(%{"resource" => %{"message" => message(%{"id" => "777", "channel_id" => "thread-1"})}})
+
+    # GatewayWorker adds parent_id for a known thread before capture and normalize.
+    event = %{
+      "type" => 3,
+      "id" => "909",
+      "application_id" => "bot",
+      "channel_id" => "thread-1",
+      "parent_id" => "202",
+      "token" => "tok",
+      "member" => %{"user" => %{"id" => "404"}},
+      "data" => %{"custom_id" => "x"}
+    }
+
+    assert :ok = Jido.Chat.Discord.Interaction.capture(c, event, {__MODULE__, :keep_interaction, [test]})
+    assert_receive {:kept, control}
+    assert {:ok, %{signals: [fact]}} = Jido.Chat.normalize(c, {"INTERACTION_CREATE", event})
+    assert {fact.data["room_id"], fact.data["thread_id"], control.room_id} == {"202", "thread-1", "202"}
+
+    ephemeral = %{"room_id" => "202", "thread_id" => "thread-1", "user_id" => "404", "text" => "hi"}
+
+    assert {:ok, _} =
+             Jido.Chat.execute(c, request(Jido.Chat.Signal.PostEphemeral, ephemeral), options: [interaction: control])
+
+    assert_receive {:post, "/interactions/909/tok/callback?with_response=true", %{"type" => 4}}
+
+    modal = %{"id" => "m", "title" => "T", "elements" => [%{"kind" => "text_input", "id" => "a", "label" => "A"}]}
+
+    assert {:ok, _} =
+             Jido.Chat.execute(c, request(Jido.Chat.Signal.OpenModal, %{"room_id" => "202", "modal" => modal}),
+               options: [interaction: control]
+             )
+
+    assert_receive {:post, "/interactions/909/tok/callback", %{"type" => 9}}
+
+    respond = %{"room_id" => "202", "interaction_id" => "909", "response_type" => 6}
+
+    assert {:ok, _} =
+             Jido.Chat.execute(c, request(Jido.Chat.Discord.Signal.RespondInteraction, respond),
+               options: [interaction: control]
+             )
+
+    assert_receive {:post, "/interactions/909/tok/callback", %{"type" => 6}}
   end
 
   test "post_ephemeral does not fall back to a direct message" do

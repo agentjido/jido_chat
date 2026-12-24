@@ -13,9 +13,7 @@ defmodule Jido.Chat.X.Adapter do
   def default_transport, do: XdkClient
 
   @impl true
-  def event_definitions do
-    [Jido.Chat.Signal.MessageReceived, Jido.Chat.Signal.NormalizationFailed]
-  end
+  def event_definitions, do: Jido.Chat.X.event_definitions()
 
   @impl true
   def capabilities do

@@ -349,6 +349,7 @@ category, and its `signal` is the failed result Signal, whose
 | other `ok: false` errors, such as `invalid_blocks` | `:provider_failure` | `rejected` |
 | request timeout | `:timeout` | `unknown` |
 | other transport or HTTP failures | `:provider_failure` | `unknown` |
+| connection refused, DNS failure, unreachable host | `:provider_failure` | `not_attempted` |
 | missing token, mistyped option, untrusted download, render error | `:provider_failure` | `not_attempted` |
 | `start_typing`, `create_thread` | `:unsupported` | `not_attempted` |
 

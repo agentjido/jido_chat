@@ -130,6 +130,7 @@ defmodule Jido.Chat.Discord.Normalizer do
 
     base = %{
       "room_id" => room(p),
+      "thread_id" => thread_id(p),
       "interaction_id" => id(p, "id"),
       "actor_id" => id(user, "id")
     }
@@ -175,7 +176,10 @@ defmodule Jido.Chat.Discord.Normalizer do
           c,
           Signal.ModalSubmitted,
           item,
-          Map.merge(base, %{"view_id" => id(p, "id"), "callback_id" => field(d, "custom_id"), "values" => values})
+          # The core ModalSubmitted schema has no thread_id.
+          base
+          |> Map.delete("thread_id")
+          |> Map.merge(%{"view_id" => id(p, "id"), "callback_id" => field(d, "custom_id"), "values" => values})
         )
 
       _ ->
@@ -296,7 +300,9 @@ defmodule Jido.Chat.Discord.Normalizer do
         "is_self" => id(p, "id") == bot_id(client)
       })
 
-  defp room(p), do: id(p, "parent_id") || id(p, "channel_id")
+  @doc "Return the public room ID: a known thread's parent channel, otherwise the channel."
+  @spec room(term()) :: String.t() | nil
+  def room(p), do: id(p, "parent_id") || id(p, "channel_id")
   defp thread_id(p), do: if(id(p, "parent_id"), do: id(p, "channel_id"))
   defp bot_id(client), do: client.config[:bot_id]
 

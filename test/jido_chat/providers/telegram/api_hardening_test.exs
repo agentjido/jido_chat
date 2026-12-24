@@ -136,6 +136,26 @@ defmodule Jido.Chat.Telegram.APIHardeningTest do
     end
   end
 
+  test "a request that never reached Telegram was not attempted" do
+    for reason <- [
+          %Req.TransportError{reason: :econnrefused},
+          %Req.TransportError{reason: :nxdomain},
+          %ExGram.Error{code: %Req.TransportError{reason: :econnrefused}},
+          %ExGram.Error{code: %Req.TransportError{reason: :enetunreach}}
+        ] do
+      assert {:error, %Chat.Error{code: :provider_failure, signal: failed}} =
+               execute(Telegram.GetMe, %{}, {:error, reason})
+
+      assert failed.data["outcome"] == "not_attempted"
+      assert_receive {:wire, "getMe", %{}}
+    end
+
+    assert {:error, %Chat.Error{signal: failed}} =
+             execute(Telegram.GetMe, %{}, {:error, %ExGram.Error{code: %Req.TransportError{reason: :closed}}})
+
+    assert failed.data["outcome"] == "unknown"
+  end
+
   test "the ExGram transport ends a stalled request at the configured receive timeout" do
     {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])
     {:ok, port} = :inet.port(listener)

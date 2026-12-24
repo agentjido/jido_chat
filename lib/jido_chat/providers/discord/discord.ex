@@ -36,6 +36,14 @@ defmodule Jido.Chat.Discord do
   @spec adapter() :: module()
   def adapter, do: Jido.Chat.Discord.Adapter
 
+  @doc "Return the Gateway Source module."
+  @spec source() :: module()
+  def source, do: Jido.Chat.Discord.Source
+
+  @doc "Return the HTTP interaction webhook module."
+  @spec webhook() :: module()
+  def webhook, do: Jido.Chat.Discord.Webhook
+
   @doc "Return the native Discord Actions."
   @spec actions() :: [module()]
   def actions, do: Enum.map(Adapter.operation_definitions(), & &1.action)

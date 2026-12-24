@@ -13,9 +13,7 @@ defmodule Jido.Chat.Signal.Adapter do
   def default_transport, do: Jido.Chat.Signal.Transport.JsonRpcClient
 
   @impl true
-  def event_definitions do
-    [Jido.Chat.Signal.MessageReceived, Jido.Chat.Signal.NormalizationFailed]
-  end
+  def event_definitions, do: Jido.Chat.Signal.event_definitions()
 
   @impl true
   def capabilities do

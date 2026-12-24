@@ -154,7 +154,7 @@ defmodule Jido.Chat.Discord.Operations do
   # An ephemeral interaction reply reaches only the interaction's user, so the
   # private control must belong to the requested user.
   defp call(:post_ephemeral, c, d, opts) do
-    with {:ok, private, token} <- private_interaction(c, d["thread_id"] || d["room_id"], opts),
+    with {:ok, private, token} <- private_interaction(c, d["room_id"], opts),
          :ok <- if(private.user_id == d["user_id"], do: :ok, else: {:error, {:not_attempted, :invalid_interaction}}),
          body = %{"type" => 4, "data" => Map.put(text_payload(d), "flags", 64)},
          {:ok, raw} <- api(c, :post, callback(private, token) <> "?with_response=true", body, opts) do
@@ -227,6 +227,7 @@ defmodule Jido.Chat.Discord.Operations do
                Keyword.take(opts, [:adapter, :plug, :finch_private])
            ) do
         {:ok, %{status: 200, body: bytes}} when is_binary(bytes) -> {:ok, bytes}
+        {:error, reason} -> REST.transport_error(reason)
         _ -> {:error, :download_failed}
       end
     else

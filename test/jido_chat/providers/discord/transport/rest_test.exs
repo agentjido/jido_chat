@@ -56,15 +56,7 @@ defmodule Jido.Chat.Discord.RESTTest do
 
     adapter = fn req -> {req, Req.Response.new(status: 503, body: "secret")} end
 
-    assert {:error, :provider_failure} =
-             REST.call("token", :get, "/test", nil,
-               adapter: Jido.Chat.Discord.TestHTTP,
-               finch_private: [discord_test_handler: adapter]
-             )
-
-    adapter = fn req -> {req, %Req.TransportError{reason: :timeout}} end
-
-    assert {:error, :transport_failure} =
+    assert {:error, {:unknown, :provider_failure, %{}}} =
              REST.call("token", :get, "/test", nil,
                adapter: Jido.Chat.Discord.TestHTTP,
                finch_private: [discord_test_handler: adapter]
@@ -77,5 +69,24 @@ defmodule Jido.Chat.Discord.RESTTest do
                adapter: Jido.Chat.Discord.TestHTTP,
                finch_private: [discord_test_handler: adapter]
              )
+  end
+
+  test "transport failures keep the timeout code and separate unreached requests" do
+    for {reason, expected} <- [
+          {:timeout, {:unknown, :timeout, %{}}},
+          {:econnrefused, {:not_attempted, :econnrefused}},
+          {:nxdomain, {:not_attempted, :nxdomain}},
+          {:ehostunreach, {:not_attempted, :ehostunreach}},
+          {:enetunreach, {:not_attempted, :enetunreach}},
+          {:closed, {:unknown, :provider_failure, %{}}}
+        ] do
+      adapter = fn req -> {req, %Req.TransportError{reason: reason}} end
+
+      assert {:error, ^expected} =
+               REST.call("token", :get, "/test", nil,
+                 adapter: Jido.Chat.Discord.TestHTTP,
+                 finch_private: [discord_test_handler: adapter]
+               )
+    end
   end
 end
