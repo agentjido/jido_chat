@@ -329,8 +329,21 @@ defmodule Jido.Chat.Signal.AdapterTest do
   end
 
   test "enforces delivery limits and canonicalizes struct input", %{client: client} do
-    assert {:error, %Jido.Chat.Errors.Contract{code: :signal_too_large}} =
-             Jido.Chat.normalize(client, message(5, String.duplicate("x", 300_000)))
+    # An oversized message is one failed item; the rest of the batch is kept.
+    assert {:ok, delivery} =
+             Jido.Chat.normalize(client, [
+               message(4, "fits"),
+               message(5, String.duplicate("x", 300_000))
+             ])
+
+    assert [kept, failed] = delivery.signals
+    assert kept.data["text"] == "fits"
+    assert failed.type == "jido.chat.normalization.failed"
+    assert failed.data["code"] == "invalid_item"
+    assert failed.data["item_index"] == 1
+
+    assert {:error, %Jido.Chat.Errors.Contract{code: :too_many_signals}} =
+             Jido.Chat.normalize(client, Enum.map(1..101, &message(&1, "m")))
 
     assert {:ok, delivery} = Jido.Chat.normalize(client, %URI{scheme: "signal"})
     assert [failure] = delivery.signals

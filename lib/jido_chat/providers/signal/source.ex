@@ -4,6 +4,8 @@ defmodule Jido.Chat.Signal.Source do
 
   alias Jido.Chat.Signal
 
+  @split_limits [:delivery_too_large, :too_many_signals, :too_many_failures]
+
   @impl true
   def mode, do: :poll
 
@@ -36,14 +38,34 @@ defmodule Jido.Chat.Signal.Source do
     with true <- Code.ensure_loaded?(receiver) and function_exported?(receiver, :receive_messages, 2),
          {:ok, messages} when is_list(messages) <-
            receiver.receive_messages(client.credentials[:account], private),
-         {:ok, delivery} <- Jido.Chat.normalize(client, messages) do
-      next_cursor = if messages == [], do: cursor, else: delivery.id
-      {:ok, delivery.signals, next_cursor}
+         {:ok, signals, delivery_id} <- normalize(client, messages) do
+      next_cursor = if messages == [], do: cursor, else: delivery_id
+      {:ok, signals, next_cursor}
     else
       false -> {:error, :receive_not_supported}
       {:ok, _} -> {:error, :invalid_receive_result}
       {:error, _} = error -> error
       _ -> {:error, :invalid_receive_result}
+    end
+  end
+
+  # signal-cli removes messages once it returns them, so a batch that exceeds a
+  # delivery limit is split and normalized in smaller deliveries instead of
+  # being lost. One message always fits these limits.
+  defp normalize(client, messages) do
+    case Jido.Chat.normalize(client, messages) do
+      {:ok, delivery} ->
+        {:ok, delivery.signals, delivery.id}
+
+      {:error, %Jido.Chat.Errors.Contract{code: code}} when code in @split_limits and length(messages) > 1 ->
+        {first, rest} = Enum.split(messages, div(length(messages), 2))
+
+        with {:ok, signals, _} <- normalize(client, first),
+             {:ok, more, delivery_id} <- normalize(client, rest),
+             do: {:ok, signals ++ more, delivery_id}
+
+      error ->
+        error
     end
   end
 

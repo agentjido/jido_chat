@@ -80,11 +80,22 @@ defmodule Jido.Chat.Signal.Normalizer do
         |> optional("reply_to_id", quote_id(data["quote"]))
         |> optional("timestamp", timestamp(stamp))
 
-      signal(client, MessageReceived, room, fields)
+      client |> signal(MessageReceived, room, fields) |> within_signal_limits()
     else
       result -> result
     end
   end
+
+  # signal-cli receive is destructive, so an oversized or unsafe message is
+  # one failed item rather than a reason to drop the whole batch.
+  defp within_signal_limits({:ok, signal}) do
+    case Policy.validate(signal) do
+      {:ok, _} -> {:ok, signal}
+      {:error, _} -> :invalid
+    end
+  end
+
+  defp within_signal_limits(error), do: error
 
   defp failure(client, delivery_id, item, index) do
     data = %{
