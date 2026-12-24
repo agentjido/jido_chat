@@ -17,6 +17,7 @@ defmodule Jido.Chat.Telegram.AdapterContractTest do
     expected =
       Map.new(manifest["native_operations"], &{String.to_atom(&1), :native})
       |> Map.merge(Map.new(manifest["unsupported_operations"], &{String.to_atom(&1), :unsupported}))
+      |> Map.put(:edit_attachments, :unsupported)
 
     core_definitions = Chat.signal_definitions()
 

@@ -79,7 +79,8 @@ defmodule Jido.Chat.AdapterContractTest do
     client = F.client(F.ExtendedAdapter)
     matrix = Chat.capabilities(client)
     assert matrix[:send_message] == :native
-    assert map_size(matrix) == 23
+    assert map_size(matrix) == 24
+    assert matrix[:edit_attachments] == :unsupported
     assert Enum.all?(Map.delete(matrix, :send_message), fn {_, status} -> status == :unsupported end)
 
     for adapter <- [
@@ -165,6 +166,15 @@ defmodule Jido.Chat.AdapterContractTest do
 
     refute_receive :unsupported_provider_called
     refute_receive :source_consumed
+
+    # Text edits are native here; attachment edits are not declared.
+    client = F.client(F.FirstAdapter, "alpha")
+    files = [%{"id" => "file-1", "client_id" => client.id, "kind" => "file"}]
+    request = F.request(Chat.EditMessage, client, %{"files" => files})
+    assert {:error, %Chat.Error{code: :unsupported, signal: failed}} = Chat.execute(client, request)
+    assert failed.data["outcome"] == "not_attempted"
+    assert :ok = Chat.AdapterTestKit.Assertions.assert_unsupported_operations(client)
+    refute_receive {:contract_invoke, _, _, _, _, _}
   end
 
   @tag obligation: "jido_chat.adapter.I4"

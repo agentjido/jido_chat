@@ -42,6 +42,7 @@ defmodule Jido.Chat.LiveCase.Probes do
       Map.new(Chat.Operations.Definitions.all(), fn {_, {_, operation, _, _, _}} ->
         {operation, if(operation in ctx.profile.native_operations(), do: :native, else: :unsupported)}
       end)
+      |> Map.put(:edit_attachments, :unsupported)
 
     assert Chat.capabilities(ctx.client) == expected
   end

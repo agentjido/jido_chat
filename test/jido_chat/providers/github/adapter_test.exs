@@ -32,7 +32,7 @@ defmodule Jido.Chat.GitHub.AdapterTest do
     capabilities = Adapter.capabilities()
     core = Jido.Chat.Operations.Definitions.definitions() |> Enum.map(& &1.capability) |> Enum.sort()
 
-    assert capabilities |> Map.keys() |> Enum.sort() == core
+    assert capabilities |> Map.keys() |> Enum.sort() == Enum.sort([:edit_attachments | core])
 
     for operation <-
           ~w(send_message edit_message delete_message fetch_message fetch_messages get_user send_file add_reaction remove_reaction fetch_thread list_threads create_thread fetch_subject get_thread_participants)a do
@@ -40,6 +40,7 @@ defmodule Jido.Chat.GitHub.AdapterTest do
     end
 
     assert capabilities[:start_typing] == :unsupported
+    assert capabilities[:edit_attachments] == :unsupported
     assert Jido.Chat.Adapter.capabilities(Adapter) == capabilities
   end
 

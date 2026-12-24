@@ -40,7 +40,7 @@ defmodule Jido.Chat.Operations.Execution do
          {:ok, request} <- Jido.Chat.Signal.Policy.prepare(request),
          :ok <- validate_context(client, request),
          true <- is_list(opts) and Keyword.keyword?(opts) do
-      if is_nil(operation.capability) or client.adapter.capabilities()[operation.capability] == :native do
+      if supported?(operation, client, request) do
         Jido.Trace.Context.with_context(Jido.Signal.Context.get_trace(request), fn ->
           invoke(operation, client, request, opts, call_provider)
         end)
@@ -54,6 +54,18 @@ defmodule Jido.Chat.Operations.Execution do
   end
 
   def run(_, _, _, _), do: Policy.error(:invalid_client)
+
+  # An extension has no core capability. An edit that replaces attachments also
+  # needs the separately declared :edit_attachments feature.
+  defp supported?(%Operation{capability: nil}, _client, _request), do: true
+
+  defp supported?(operation, client, request) do
+    declared = client.adapter.capabilities()
+
+    declared[operation.capability] == :native and
+      (request.type != Jido.Chat.Signal.EditMessage.type() or not Map.has_key?(request.data, "files") or
+         declared[:edit_attachments] == :native)
+  end
 
   defp request(definition, params, client, context) do
     case Map.fetch(context, :signal) do

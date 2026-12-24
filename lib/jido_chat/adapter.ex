@@ -16,10 +16,22 @@ defmodule Jido.Chat.Adapter do
   the optional `c:authenticate/3` callback. Hosts call it through `authenticate/4`.
   Core validates the request and delegates; the adapter owns challenges and
   session state, and the authorized host owns persistence and activation.
+
+  An adapter that can replace a message's attachments declares
+  `edit_attachments: :native` in addition to `edit_message: :native`, for
+  example with `native_capabilities([:edit_message, :edit_attachments])`. Text
+  edit support does not imply it. Core rejects an EditMessage request with
+  `files` before `invoke/3` unless both are native. A declaring adapter reads the
+  file sources from the request's `data["files"]`, as SendFile carries
+  `data["source"]`, and owns attachment limits and upload delivery. When it knows
+  the attachments after the edit, it reports them in the message result's
+  `media`; `media: []` confirms that every attachment was removed.
   """
   alias Jido.Chat.{Client, Delivery}
   alias Jido.Chat.Operations.Definition, as: Operation
   alias Jido.Chat.Operations.Definitions
+  # Core features refine an operation and have no request of their own.
+  @features [:edit_attachments]
   @type capabilities :: %{optional(atom()) => :native | :unsupported}
 
   @typedoc "An interactive authentication command for one opaque session."
@@ -87,18 +99,22 @@ defmodule Jido.Chat.Adapter do
   end
 
   @doc """
-  Returns a capability map for every core operation: those in `native` are
-  `:native` and the rest `:unsupported`. Adapters use it in `capabilities/0`.
-  Raises `ArgumentError` for a name that is not a core operation, so a typo
-  cannot silently mark an operation unsupported.
+  Returns a capability map for every core operation and core feature: those in
+  `native` are `:native` and the rest `:unsupported`. Adapters use it in
+  `capabilities/0`.
+
+  The only core feature is `:edit_attachments`. It is declared separately from
+  `:edit_message`: an EditMessage request with `files` needs both. Raises
+  `ArgumentError` for a name that is neither a core operation nor a core
+  feature, so a typo cannot silently mark an operation unsupported.
   """
   @spec native_capabilities([atom()]) :: capabilities()
   def native_capabilities(native) when is_list(native) do
-    operations = Enum.map(Definitions.definitions(), & &1.capability)
+    names = Enum.map(Definitions.definitions(), & &1.capability) ++ @features
 
-    case native -- operations do
-      [] -> Map.new(operations, &{&1, if(&1 in native, do: :native, else: :unsupported)})
-      unknown -> raise ArgumentError, "unknown core operations: #{inspect(unknown)}"
+    case native -- names do
+      [] -> Map.new(names, &{&1, if(&1 in native, do: :native, else: :unsupported)})
+      unknown -> raise ArgumentError, "unknown core operations or features: #{inspect(unknown)}"
     end
   end
 
@@ -147,17 +163,19 @@ defmodule Jido.Chat.Adapter do
 
   defp valid_authentication_request?(_), do: false
 
-  @doc "Returns explicit operation support. No fallback is inferred."
+  @doc """
+  Returns explicit operation and feature support. No fallback is inferred.
+
+  Every core operation and the `:edit_attachments` feature has a status; a
+  missing declaration is `:unsupported`.
+  """
   @spec capabilities(module()) :: capabilities()
   def capabilities(adapter) do
     case validate_capabilities(adapter) do
       :ok ->
         declared = adapter.capabilities()
-
-        operations =
-          Map.new(Definitions.definitions(), fn %Operation{capability: operation} ->
-            {operation, Map.get(declared, operation, :unsupported)}
-          end)
+        names = Enum.map(Definitions.definitions(), & &1.capability) ++ @features
+        operations = Map.new(names, &{&1, Map.get(declared, &1, :unsupported)})
 
         Map.merge(declared, operations)
 
@@ -175,6 +193,7 @@ defmodule Jido.Chat.Adapter do
     valid =
       is_map(declared) and
         Enum.all?(declared, fn {key, status} -> is_atom(key) and status in [:native, :unsupported] end) and
+        (declared[:edit_attachments] != :native or declared[:edit_message] == :native) and
         valid_extensions?(adapter)
 
     if valid, do: :ok, else: Jido.Chat.Signal.Policy.error(:invalid_capabilities)

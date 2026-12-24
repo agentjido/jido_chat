@@ -46,6 +46,7 @@ thread_id = created.data["result"]["id"]
 capabilities = Jido.Chat.capabilities(client)
 capabilities[:send_message] # :native or :unsupported; covers send_text
 capabilities[:edit_message]
+capabilities[:edit_attachments] # whether edit_message accepts :files
 ```
 
 The eleven operation functions execute the existing Actions with request Signals.
@@ -69,8 +70,8 @@ or `:infinity` (the default). Unknown or duplicate options fail.
 Text sends, streams, and files also accept `format` (`:plain`, `:markdown`, `:html`,
 or strings), `thread_id`, `reply_to_id`, and `keyboard`. Files accept `caption`
 and `media_kind` (`:file`, `:image`, or strings). Streams accept `update_interval_ms`
-(a non-negative integer). Edits accept `format` and `keyboard`; they cannot change
-the room, thread, or parent. Use `keyboard: %{"rows" => []}` to clear buttons.
+(a non-negative integer). Edits accept `format`, `keyboard`, and `files`; they
+cannot change the room, thread, or parent. Use `keyboard: %{"rows" => []}` to clear buttons.
 Typing accepts `thread_id`. Deletes, downloads, reactions, room metadata, and thread
 creation accept only the shared metadata and private options.
 
@@ -79,6 +80,32 @@ no I/O or Action execution. Keys are the canonical operation names, including
 `:send_message` for `send_text`. Every core operation has status `:native` or
 `:unsupported`. This is declared support, not a check of current bot permissions
 or provider availability. The host can use it to select available agent Actions.
+
+The map also has `:edit_attachments`, which is not an operation. It reports
+whether an edit can replace the message's attachments, and it is declared
+separately from `:edit_message`: text edit support does not imply it, and it
+requires `:edit_message`. No bundled
+provider supports it. An adapter declares it with
+`Jido.Chat.Adapter.native_capabilities([:edit_message, :edit_attachments])` and
+reads the sources from the EditMessage request's `data["files"]`.
+
+```elixir
+{:ok, edited} = Jido.Chat.edit_message(client, room_id, message_id, "Updated",
+  files: [%{"content_base64" => Base.encode64("v2"), "filename" => "report.txt"}])
+edited.data["result"]["media"] # attachments after the edit, when the adapter knows them
+```
+
+`files` is a list of 1 to 10 file sources, each in the shape `send_file/4`
+accepts as its source. It replaces the attachments; omit it to keep them.
+`files: []` and `nil` are invalid. `text` stays required, so to replace only the
+attachments, send the current text with the new files. Declaring
+`:edit_attachments` as `:native` without `:edit_message` fails capability
+validation. When
+`:edit_attachments` is not `:native`, an edit with `files` returns a typed
+EditMessage failure with code `unsupported` and outcome `not_attempted` before
+any provider call. The result's `media` lists the attachments after the edit
+when the adapter knows them. `media: []` confirms that all attachments were
+removed; an absent `media` means the adapter did not report them.
 
 The lazy stream source stays in private Action context at `options[:stream]`.
 It can come from `ReqLLM.StreamResponse.tokens(response)` or any Enumerable of

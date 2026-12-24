@@ -186,6 +186,11 @@ Jido Chat reports these as failure Signals with `outcome` `not_attempted`,
 `rejected` or `unknown`. An `unknown` send may have been delivered; do not retry
 it blindly. Transport error data is never logged.
 
+## Known limitations
+
+If storing a new pairing fails and the pairing session then expires or is
+cancelled, the device can stay linked on the phone until the user removes it.
+
 ## Live tests
 
 Live tests are tagged `:live` and excluded by default. They need a paired

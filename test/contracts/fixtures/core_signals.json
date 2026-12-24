@@ -822,6 +822,60 @@
             "type": "string",
             "minLength": 1
           },
+          "files": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "client_id",
+                    "id",
+                    "kind"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "client_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "file",
+                        "media",
+                        "url"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "content_base64",
+                    "filename"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "content_base64": {
+                      "type": "string",
+                      "maxLength": 240000
+                    },
+                    "filename": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              ]
+            },
+            "maxItems": 10,
+            "minItems": 1
+          },
           "format": {
             "type": "string",
             "enum": [

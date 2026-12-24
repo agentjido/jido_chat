@@ -213,7 +213,8 @@ defmodule Jido.Chat.OperationsAPITest do
     assert capabilities[:start_typing] == :native
     assert capabilities[:create_thread] == :native
     assert capabilities[:fetch_messages] == :unsupported
-    assert map_size(capabilities) == length(Jido.Chat.actions())
+    assert capabilities[:edit_attachments] == :unsupported
+    assert map_size(capabilities) == length(Jido.Chat.actions()) + 1
     assert Enum.all?(Jido.Chat.capabilities(client(Unsupported)), fn {_, status} -> status == :unsupported end)
     refute_receive {:request, _, _}
   end
