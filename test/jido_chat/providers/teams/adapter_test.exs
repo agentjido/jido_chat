@@ -94,6 +94,29 @@ defmodule Jido.Chat.Teams.AdapterTest do
     refute inspect(sent.data) =~ "fixture-password"
   end
 
+  test "keeps client credentials from being replaced by per-call options or aliases", %{room: room} do
+    client =
+      Client.new!(Adapter,
+        id: "teams-credentials",
+        transport: FakeTransport,
+        config: [test_pid: self(), microsoft_app_id: "config-app"],
+        credentials: %{microsoft_app_password: "fixture-password", app_id: "fixture-app"}
+      )
+
+    overrides = [app_id: "call-app", client_id: "call-app", app_password: "call-password", scope: "request"]
+    assert {:ok, _} = Jido.Chat.send_text(client, room, "hello", options: overrides)
+    assert_received {:transport_opts, opts}
+    assert Teams.Auth.credential(opts, :app_id) == {:ok, "fixture-app"}
+    assert Teams.Auth.credential(opts, :app_password) == {:ok, "fixture-password"}
+    assert opts[:scope] == "request"
+
+    # Without a client credential, per-call options still supply it.
+    client = Client.new!(Adapter, id: "teams-call-credentials", transport: FakeTransport, config: [test_pid: self()])
+    assert {:ok, _} = Jido.Chat.send_text(client, room, "hello", options: [app_id: "call-app"])
+    assert_received {:transport_opts, opts}
+    assert Teams.Auth.credential(opts, :app_id) == {:ok, "call-app"}
+  end
+
   test "exposes the adapter and the Teams operation support" do
     assert Teams.adapter() == Adapter
     assert Teams.operations() == []

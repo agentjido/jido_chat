@@ -17,6 +17,8 @@ defmodule Jido.Chat.Teams.Normalizer do
 
   alias Jido.Chat.Teams.ConversationRef
 
+  @max_room_bytes 2_048
+
   @media_extensions %{
     ".aac" => "audio",
     ".avi" => "video",
@@ -295,9 +297,11 @@ defmodule Jido.Chat.Teams.Normalizer do
       item_id = item_id(c.item) <> if(suffix, do: ":" <> suffix, else: "")
       data = Map.merge(data, %{"item_id" => item_id, "delivery_id" => c.delivery_id})
 
-      case Policy.new(definition, data, signal_options(c.client, room)) do
-        {:ok, signal} -> {:cont, [signal | acc]}
-        {:error, _reason} -> {:halt, :invalid}
+      with true <- subject_room?(room),
+           {:ok, signal} <- Policy.new(definition, data, signal_options(c.client, room)) do
+        {:cont, [signal | acc]}
+      else
+        _invalid -> {:halt, :invalid}
       end
     end)
     |> case do
@@ -323,6 +327,12 @@ defmodule Jido.Chat.Teams.Normalizer do
 
   defp signal_options(client, room),
     do: [source: client.source, subject: Identity.conversation_subject(client.id, room)]
+
+  # A Room ID must be a valid conversation subject key: non-empty UTF-8 within 2,048 bytes.
+  defp subject_room?(nil), do: true
+
+  defp subject_room?(room),
+    do: is_binary(room) and byte_size(room) in 1..@max_room_bytes and String.valid?(room)
 
   defp item_id(item), do: "teams:item:" <> digest(item)
 

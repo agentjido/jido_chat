@@ -46,7 +46,13 @@ defmodule Jido.Chat.GitHub.FakeTransport do
 
   @doc false
   def comment(id, body, user \\ %{"id" => "u1", "login" => "octocat"}) do
-    %{"id" => id, "body" => body, "created_at" => "2026-01-01T00:00:00Z", "user" => user}
+    %{
+      "id" => id,
+      "body" => body,
+      "created_at" => "2026-01-01T00:00:00Z",
+      "user" => user,
+      "issue_url" => "https://api.github.com/repos/agentjido/chat/issues/1"
+    }
   end
 
   @doc false

@@ -37,9 +37,11 @@ Without `TokenCache`, every operation requests a new OAuth token. Without
 
 ## Configuration keys
 
-Client `config` and `credentials` are merged; per-call `options:` override
-both. `config :jido_chat, Jido.Chat.Teams, app_id: ...` supplies credentials
-that are absent from both.
+Per-call `options:` override the client `config`. Client `credentials` take
+priority over both: a credential set on the client cannot be replaced by
+`config` or `options:`, under its own name or an alias. `config :jido_chat,
+Jido.Chat.Teams, app_id: ...` supplies credentials that are absent from all of
+them.
 
 | Key | Purpose |
 | --- | --- |
@@ -51,7 +53,7 @@ that are absent from both.
 | `:service_url`, `:tenant_id`, `:scope`, `:team_id`, `:channel_id`, `:bot_id`, `:user_id`, `:conversation_ref` | Route a room given as a plain conversation ID. |
 | `:allowed_service_hosts` | Bot Connector hosts the transport may call. Defaults to the public and government `smba` hosts. |
 | `:allowed_file_hosts` | Hosts of pre-authenticated attachment URLs. Defaults to `sharepoint.com`, `sharepoint.us` and `sharepoint-mil.us`. |
-| `:max_media_bytes` | The largest attachment `download_file` returns. |
+| `:max_media_bytes` | The largest attachment `download_file` returns, a positive integer (default 25 MB, 26,214,400 bytes). A larger download stops early with `media_too_large`. |
 | `:openid_keys_url`, `:openid_cache_seconds`, `:openid_refetch_seconds`, `:issuer`, `:clock_skew_seconds`, `:jwks` | Request verification. See `Jido.Chat.Teams.Auth.JwtVerifier`. |
 
 ## Rooms
@@ -103,9 +105,13 @@ with :ok <-
 end
 ```
 
+`headers` is a map or a list of `{name, value}` pairs, such as Plug's
+`conn.req_headers`; header names match case-insensitively.
+
 Verification checks the RS256 signature, issuer, audience, lifetime and that
 the token's `serviceUrl` claim equals the Activity's. A token signed with an
 unknown key ID refetches the keys, at most once per `:openid_refetch_seconds`.
+A failed refetch counts toward that limit and keeps the cached keys.
 
 | Activity | Fact |
 | --- | --- |
@@ -117,7 +123,9 @@ unknown key ID refetches the keys, at most once per `:openid_refetch_seconds`.
 | Anything else | `NormalizationFailed` with `unsupported_item` |
 
 A malformed Activity becomes one `NormalizationFailed` fact with
-`invalid_item`; the other Activities in the delivery are kept.
+`invalid_item`; the other Activities in the delivery are kept. This includes an
+Activity whose conversation reference has a field that is not UTF-8, or whose
+encoded Room ID is longer than the 2,048-byte limit of a conversation subject.
 
 Teams reports a member who leaves and a member who is removed the same way.
 When the sender is the member, the transition is `left`; otherwise it is

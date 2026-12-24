@@ -50,6 +50,55 @@ defmodule Jido.Chat.GitHub.OperationsTest do
     assert_receive {:github_request, _, :delete, ["repos", "agentjido", "chat", "issues", "comments", "1"], [], _}
   end
 
+  test "rejects a comment of another issue before editing or deleting it", %{client: client} do
+    other =
+      Map.put(FakeTransport.comment("7", "hello"), "issue_url", "https://api.github.com/repos/agentjido/chat/issues/2")
+
+    responder = fn
+      :get, ["repos", _, _, "issues", "comments", "7"], _ -> {:ok, other}
+      method, path, request -> FakeTransport.respond(method, path, request)
+    end
+
+    client = %{client | config: [observer: self(), responder: responder]}
+
+    for {result, method} <- [
+          {execute(client, FetchMessage, %{"room_id" => @room, "message_id" => "7"}), :get},
+          {Jido.Chat.edit_message(client, @room, "7", "edited"), :patch},
+          {Jido.Chat.delete_message(client, @room, "7"), :delete}
+        ] do
+      assert {:error, %Jido.Chat.Error{signal: failed}} = result
+      assert failed.data["outcome"] == "rejected"
+      assert failed.data["code"] == "not_found"
+      refute_received {:github_request, _, ^method, _, [json: _], _}
+      refute_received {:github_request, _, :delete, _, _, _}
+    end
+
+    # The same comment is accepted under its own issue, matching names case-insensitively
+    # and GitHub Enterprise Server API URLs.
+    for url <- [
+          "https://api.github.com/repos/AgentJido/Chat/issues/2",
+          "https://ghe.example/api/v3/repos/agentjido/chat/issues/2"
+        ] do
+      responder = fn
+        :get, ["repos", _, _, "issues", "comments", "7"], _ -> {:ok, Map.put(other, "issue_url", url)}
+        method, path, request -> FakeTransport.respond(method, path, request)
+      end
+
+      client = %{client | config: [responder: responder]}
+      assert {:ok, _} = execute(client, FetchMessage, %{"room_id" => "agentjido/chat#2", "message_id" => "7"})
+      assert {:ok, _} = Jido.Chat.edit_message(client, "agentjido/chat#2", "7", "edited")
+      assert {:ok, _} = Jido.Chat.delete_message(client, "agentjido/chat#2", "7")
+    end
+
+    for raw <- [Map.delete(other, "issue_url"), Map.put(other, "issue_url", 2)] do
+      responder = fn _, _, _ -> {:ok, raw} end
+      request = %{data: %{"room_id" => @room, "message_id" => "7", "text" => "edited"}}
+
+      assert {:error, :invalid_provider_result} =
+               Operations.invoke(:edit_message, client, request, responder: responder)
+    end
+  end
+
   @tag requirement: "token stays out of transport options"
   test "passes credentials separately from adapter config", %{client: client} do
     client = %{client | config: [observer: self(), marker: :kept]}

@@ -26,6 +26,8 @@ defmodule Jido.Chat.Teams.Transport.ReqClient do
   @default_file_hosts ["sharepoint.com", "sharepoint.us", "sharepoint-mil.us"]
   @media_redirect_statuses [301, 302, 303, 307, 308]
   @max_media_redirects 3
+  # Keeps a large attachment from being read fully into memory when no limit is set.
+  @default_max_media_bytes 25 * 1024 * 1024
 
   @impl true
   def send_activity(%ConversationRef{} = reference, activity, opts) do
@@ -77,9 +79,9 @@ defmodule Jido.Chat.Teams.Transport.ReqClient do
   A URL on `:allowed_service_hosts` is fetched with the bot token; a URL on
   `:allowed_file_hosts` is pre-authenticated and fetched without it. Other
   hosts and non-HTTPS URLs are refused before any request. Up to three
-  redirects are followed, each checked the same way. With a positive integer
-  `:max_media_bytes`, the download stops once the declared or received size
-  passes it and returns `{:error, :media_too_large}`.
+  redirects are followed, each checked the same way. The download stops once
+  the declared or received size passes `:max_media_bytes`, a positive integer
+  (default 25 MB, 26,214,400 bytes), and returns `{:error, :media_too_large}`.
   """
   @impl true
   def download_media(url, opts) when is_binary(url) do
@@ -173,8 +175,6 @@ defmodule Jido.Chat.Teams.Transport.ReqClient do
 
   defp media_body(_response, _max_bytes), do: {:error, :invalid_media_body}
 
-  defp limit_download(request_opts, nil), do: request_opts
-
   defp limit_download(request_opts, max_bytes),
     do: Keyword.put(request_opts, :into, &collect_media(&1, &2, max_bytes))
 
@@ -182,8 +182,6 @@ defmodule Jido.Chat.Teams.Transport.ReqClient do
     response = %{response | body: response.body <> data}
     if too_large?(response, max_bytes), do: {:halt, {request, response}}, else: {:cont, {request, response}}
   end
-
-  defp too_large?(_response, nil), do: false
 
   defp too_large?(%Req.Response{body: body} = response, max_bytes),
     do: byte_size(body) > max_bytes or declared_size(response) > max_bytes
@@ -199,7 +197,7 @@ defmodule Jido.Chat.Teams.Transport.ReqClient do
 
   defp max_media_bytes(opts) do
     case Keyword.fetch(opts, :max_media_bytes) do
-      :error -> {:ok, nil}
+      :error -> {:ok, @default_max_media_bytes}
       {:ok, max_bytes} when is_integer(max_bytes) and max_bytes > 0 -> {:ok, max_bytes}
       {:ok, _other} -> {:error, :invalid_max_media_bytes}
     end

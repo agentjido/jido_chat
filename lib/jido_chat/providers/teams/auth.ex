@@ -14,6 +14,12 @@ defmodule Jido.Chat.Teams.Auth do
   # A tenant ID is a GUID or a DNS domain; the length check is a soft validation.
   @app_tenant_id_length 3..253
 
+  @credential_aliases [
+    [:app_id, :microsoft_app_id, :client_id],
+    [:app_password, :microsoft_app_password, :client_secret],
+    [:app_tenant_id, :microsoft_app_tenant_id]
+  ]
+
   defguardp is_app_tenant_id(value)
             when is_binary(value) and byte_size(value) in @app_tenant_id_length
 
@@ -118,14 +124,10 @@ defmodule Jido.Chat.Teams.Auth do
     Enum.find_value(aliases, &Keyword.get(config, &1))
   end
 
-  defp credential_aliases(:app_id), do: [:app_id, :microsoft_app_id, :client_id]
-
-  defp credential_aliases(:app_password),
-    do: [:app_password, :microsoft_app_password, :client_secret]
-
-  defp credential_aliases(:app_tenant_id), do: [:app_tenant_id, :microsoft_app_tenant_id]
-
-  defp credential_aliases(key), do: [key]
+  @doc false
+  # The names of a credential, canonical name first, given the name or any alias.
+  @spec credential_aliases(atom()) :: [atom()]
+  def credential_aliases(key), do: Enum.find(@credential_aliases, [key], &(key in &1))
 
   defp normalize_expires_in(value) when is_integer(value) and value > 0, do: value
 

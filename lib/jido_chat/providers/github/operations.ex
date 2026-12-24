@@ -28,6 +28,7 @@ defmodule Jido.Chat.GitHub.Operations do
 
   defp call(:edit_message, client, data, token, opts) do
     with {:ok, target} <- target(data["room_id"]),
+         {:ok, _} <- issue_comment(client, token, target, data["message_id"], opts),
          {:ok, raw} <-
            api(client, token, :patch, comment_path(target, data["message_id"]), [json: %{body: data["text"]}], opts) do
       message(raw, data["room_id"], "updated")
@@ -36,6 +37,7 @@ defmodule Jido.Chat.GitHub.Operations do
 
   defp call(:delete_message, client, data, token, opts) do
     with {:ok, target} <- target(data["room_id"]),
+         {:ok, _} <- issue_comment(client, token, target, data["message_id"], opts),
          {:ok, _} <- api(client, token, :delete, comment_path(target, data["message_id"]), [], opts) do
       {:ok, %{"acknowledged" => true}}
     end
@@ -43,7 +45,7 @@ defmodule Jido.Chat.GitHub.Operations do
 
   defp call(:fetch_message, client, data, token, opts) do
     with {:ok, target} <- target(data["room_id"]),
-         {:ok, raw} <- api(client, token, :get, comment_path(target, data["message_id"]), [], opts) do
+         {:ok, raw} <- issue_comment(client, token, target, data["message_id"], opts) do
       message(raw, data["room_id"], "received")
     end
   end
@@ -184,6 +186,25 @@ defmodule Jido.Chat.GitHub.Operations do
       {:ok, raw} when is_map(raw) -> {:ok, raw}
       {:ok, _} -> {:error, :invalid_provider_result}
       error -> error
+    end
+  end
+
+  # GitHub addresses a comment by repository and ID only, so a comment of another issue
+  # would be accepted under any issue room. Its `issue_url` names the issue it belongs to.
+  defp issue_comment(client, token, target, id, opts) do
+    case api(client, token, :get, comment_path(target, id), [], opts) do
+      {:ok, %{"issue_url" => url} = raw} when is_binary(url) ->
+        suffix = String.downcase("/repos/#{target.owner}/#{target.repo}/issues/#{target.number}")
+
+        if String.ends_with?(String.downcase(url), suffix),
+          do: {:ok, raw},
+          else: {:error, {:rejected, :not_found, %{}}}
+
+      {:ok, _} ->
+        {:error, :invalid_provider_result}
+
+      error ->
+        error
     end
   end
 

@@ -409,12 +409,19 @@ defmodule Jido.Chat.Teams.Transport.ReqClientTest do
       refute_received {:chunk, "b"}
     end
 
-    test "downloads the whole file when no limit is given" do
+    test "applies a 25 MB limit when none is given" do
       responses([ok(200, "the whole file")])
-
       assert {:ok, "the whole file"} = ReqClient.download_media(@download_url, credentials())
-      assert_received {:request, request}
-      refute Keyword.has_key?(request, :into)
+
+      responses([streamed(200, ["a", "b"], %{"content-length" => ["26214400"]})])
+      assert {:ok, "ab"} = ReqClient.download_media(@download_url, credentials())
+      assert_received {:chunk, "a"}
+      assert_received {:chunk, "b"}
+
+      responses([streamed(200, ["a", "b"], %{"content-length" => ["26214401"]})])
+      assert {:error, :media_too_large} = ReqClient.download_media(@download_url, credentials())
+      assert_received {:chunk, "a"}
+      refute_received {:chunk, "b"}
     end
 
     for invalid_limit <- [0, -1, "4"] do

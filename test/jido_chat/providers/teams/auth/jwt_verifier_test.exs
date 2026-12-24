@@ -93,6 +93,26 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
     assert :ok = JwtVerifier.verify(request, app_id: @app_id, jwks: ctx.jwks, now: @now)
   end
 
+  test "reads Plug-style header lists with any name case", ctx do
+    token = token(ctx.private_key, valid_claims())
+
+    for headers <- [
+          [{"content-type", "application/json"}, {"authorization", "Bearer " <> token}],
+          [{"AUTHORIZATION", ["Bearer " <> token]}],
+          %{"AuThOrIzAtIoN" => "Bearer " <> token}
+        ] do
+      request = %{headers: headers, payload: %{"serviceUrl" => @service_url}}
+      assert :ok = JwtVerifier.verify(request, app_id: @app_id, jwks: ctx.jwks, now: @now)
+    end
+
+    for headers <- [[], [:invalid, {1, "x"}], "authorization"] do
+      request = %{headers: headers, payload: %{"serviceUrl" => @service_url}}
+
+      assert {:error, :missing_authorization} =
+               JwtVerifier.verify(request, app_id: @app_id, jwks: ctx.jwks, now: @now)
+    end
+  end
+
   test "rejects each invalid claim with its own reason", ctx do
     cases = [
       {Map.put(valid_claims(), "iss", "https://evil.test"), :invalid_issuer},
@@ -221,6 +241,30 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
 
     unknown = request(token(JOSE.JWK.generate_key({:rsa, 2048}), valid_claims(), "unknown-key"))
     assert {:error, :invalid_signature} = JwtVerifier.verify(unknown, opts)
+    refute_received {:keys_request, _}
+  end
+
+  test "limits refetches caused by unknown key IDs while the key endpoint fails", ctx do
+    start_supervised!(JwtVerifier)
+    Process.put(:test_pid, self())
+    url = "https://keys.test/#{System.unique_integer([:positive])}"
+    opts = [app_id: @app_id, now: @now, req: FakeReq, openid_keys_url: url]
+    now = System.system_time(:second)
+
+    # Valid cached keys whose last fetch is older than the refetch interval.
+    :ets.insert(:jido_chat_teams_openid_keys_cache, {url, ctx.jwks, now + 3_600, now - 120})
+    Process.put(:keys_response, {:ok, %Req.Response{status: 503, body: "down"}})
+
+    unknown = request(token(JOSE.JWK.generate_key({:rsa, 2048}), valid_claims(), "unknown-key"))
+    assert {:error, {:openid_keys_error, 503, "down"}} = JwtVerifier.verify(unknown, opts)
+    assert_received {:keys_request, ^url}
+
+    assert {:error, :invalid_signature} = JwtVerifier.verify(unknown, opts)
+    assert {:error, :invalid_signature} = JwtVerifier.verify(unknown, opts)
+    refute_received {:keys_request, _}
+
+    # The cached keys still verify tokens signed with a known key.
+    assert :ok = JwtVerifier.verify(request(token(ctx.private_key, valid_claims())), opts)
     refute_received {:keys_request, _}
   end
 

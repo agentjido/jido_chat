@@ -13,8 +13,9 @@ defmodule Jido.Chat.Teams do
 
   ## Configuration
 
-  Client `config` and `credentials` are merged, and per-call options override
-  both.
+  Per-call options override the client `config`. Client `credentials` take
+  priority over both: a credential set on the client cannot be replaced by
+  config or per-call options, under its own name or an alias.
 
     * `:app_id` (aliases `:microsoft_app_id`, `:client_id`) - the bot's
       Microsoft App ID. Required for tokens and request verification.
@@ -34,7 +35,8 @@ defmodule Jido.Chat.Teams do
       (default: the public and government `smba` hosts).
     * `:allowed_file_hosts` - hosts of pre-authenticated attachment download
       URLs (default: `sharepoint.com`, `sharepoint.us`, `sharepoint-mil.us`).
-    * `:max_media_bytes` - the largest attachment `download_file` returns.
+    * `:max_media_bytes` - the largest attachment `download_file` returns, a
+      positive integer (default 25 MB, 26,214,400 bytes).
     * `:req` - the HTTP client module (default `Req`), for tests.
     * Request verification options are listed in
       `Jido.Chat.Teams.Auth.JwtVerifier`.
