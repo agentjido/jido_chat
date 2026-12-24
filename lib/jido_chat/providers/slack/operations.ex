@@ -52,6 +52,20 @@ defmodule Jido.Chat.Slack.Operations do
     end
   end
 
+  defp call(:send_card, client, token, data, opts) do
+    case Renderer.card(data["card"]) do
+      {:ok, rendered} ->
+        opts = opts |> Keyword.put(:blocks, rendered.blocks) |> optional_keyword(:thread_ts, data["thread_id"])
+
+        with {:ok, raw} <- client.transport.send_message(token, data["room_id"], rendered.text, opts) do
+          message(raw, data["room_id"], "sent")
+        end
+
+      {:error, reason} ->
+        {:error, {:not_attempted, reason}}
+    end
+  end
+
   defp call(:send_message, client, token, data, opts),
     do: send_message(client, token, data, data["text"], opts)
 
