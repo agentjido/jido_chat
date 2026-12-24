@@ -210,6 +210,7 @@ defmodule Jido.Chat.WhatsApp.Normalizer do
             |> optional("width", non_negative(entry[:width]))
             |> optional("height", non_negative(entry[:height]))
             |> optional("duration", non_negative(entry[:duration]))
+            |> optional("audio_role", entry[:audio_role] && Atom.to_string(entry[:audio_role]))
 
           {:cont, {:ok, [public | acc]}}
         else
@@ -242,6 +243,7 @@ defmodule Jido.Chat.WhatsApp.Normalizer do
           width: media_value(metadata, [:width, "width"]),
           height: media_value(metadata, [:height, "height"]),
           seconds: media_value(metadata, [:seconds, "seconds", :duration, "duration"]),
+          ptt: Map.get(metadata, :ptt, Map.get(metadata, "ptt")),
           file_name: media_value(metadata, [:file_name, "file_name", :filename, "filename"]),
           url: media_value(metadata, [:url, "url"]),
           direct_path: media_value(metadata, [:direct_path, "direct_path"]),

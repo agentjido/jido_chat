@@ -208,6 +208,21 @@ defmodule Jido.Chat.WhatsApp.NormalizerCoverageTest do
   end
 
   describe "media" do
+    test "a voice note and an audio file with one media type carry distinct audio roles" do
+      items = [
+        media_payload("voice", media_content("audio", %{mimetype: "audio/ogg", ptt: true})),
+        media_payload("song", media_content("audio", %{mimetype: "audio/ogg", ptt: false})),
+        media_payload("plain", media_content("audio", %{mimetype: "audio/ogg"})),
+        media_payload("pic", media_content("image", %{mimetype: "image/png", ptt: true}))
+      ]
+
+      assert {:ok, delivery} = Chat.normalize(client(), items, conn: self())
+      media = Enum.map(delivery.signals, fn signal -> hd(signal.data["media"]) end)
+
+      assert Enum.map(media, & &1["audio_role"]) == ["voice_note", "audio_file", nil, nil]
+      assert Enum.map(media, & &1["media_type"]) == ["audio/ogg", "audio/ogg", "audio/ogg", "image/png"]
+    end
+
     test "each media kind maps to its public kind with descriptive fields" do
       items = [
         media_payload("img", media_content("image", %{mimetype: "image/png"})),
