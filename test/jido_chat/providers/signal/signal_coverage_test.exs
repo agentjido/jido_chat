@@ -80,7 +80,7 @@ defmodule Jido.Chat.Signal.SignalCoverageTest do
           %{"content_base64" => 123, "filename" => "report.txt"},
           %{"url" => "https://example.test/report.txt"}
         ] do
-      assert {:error, :invalid_file_source} =
+      assert {:error, {:not_attempted, :invalid_file_source}} =
                Operations.invoke(:send_file, client, send_request(%{"source" => source}), [])
     end
 

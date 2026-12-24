@@ -23,8 +23,8 @@ defmodule Jido.Chat.Signal.Operations do
   end
 
   defp call(:send_file, client, data, account, opts) do
-    with {:ok, attachment} <- attachment(data["source"]),
-         send_opts <- Keyword.put(opts, :attachments, [attachment]) do
+    with {:ok, attachment} <- attachment(data["source"]) do
+      send_opts = Keyword.put(opts, :attachments, [attachment])
       send_message(client, data["room_id"], data["caption"] || "", data, account, send_opts)
     end
   end
@@ -36,7 +36,7 @@ defmodule Jido.Chat.Signal.Operations do
   defp send_message(client, room_id, text, data, account, opts) do
     opts = optional(opts, :reply_to_id, data["reply_to_id"])
 
-    with {:ok, raw} <- client.transport.send_message(account, room_id, text, opts) do
+    with {:ok, raw} <- classify(client.transport.send_message(account, room_id, text, opts)) do
       result =
         %{
           "id" => identifier(field(raw, "timestamp") || field(raw, "id")),
@@ -56,20 +56,56 @@ defmodule Jido.Chat.Signal.Operations do
   defp attachment(%{"content_base64" => content, "filename" => filename}) do
     value = %{data: content, filename: filename}
 
-    case AttachmentRef.ref(value) do
-      {:ok, _} -> {:ok, value}
-      {:error, _} -> {:error, :invalid_file_source}
-    end
+    with {:ok, _} <- attachment_ref(value), do: {:ok, value}
   end
 
   defp attachment(%{"kind" => kind, "id" => id}) when kind in ["file", "media"] do
-    case AttachmentRef.ref(id) do
-      {:ok, _} -> {:ok, id}
-      {:error, _} -> {:error, :invalid_file_source}
+    with {:ok, _} <- attachment_ref(id), do: {:ok, id}
+  end
+
+  defp attachment(%{"kind" => "url"}), do: {:error, {:not_attempted, :unsupported}}
+  defp attachment(_), do: {:error, {:not_attempted, :invalid_file_source}}
+
+  # signal-cli needs a local file or inline bytes. A remote URL is a valid
+  # source that Signal cannot send, so it is unsupported rather than invalid.
+  defp attachment_ref(value) do
+    case AttachmentRef.ref(value) do
+      {:ok, _} = ok -> ok
+      {:error, {:unsupported_remote_attachment, _}} -> {:error, {:not_attempted, :unsupported}}
+      {:error, _} -> {:error, {:not_attempted, :invalid_file_source}}
     end
   end
 
-  defp attachment(_), do: {:error, :invalid_file_source}
+  # Map transport failures to the Chat outcome classes. A timeout or a failed
+  # command may follow a send, so its outcome stays unknown.
+  defp classify({:ok, _} = result), do: result
+  defp classify({:error, {:not_attempted, _}} = error), do: error
+  defp classify({:error, {:unsupported_remote_attachment, _}}), do: {:error, {:not_attempted, :unsupported}}
+
+  defp classify({:error, {reason, _}}) when reason in [:invalid_attachment, :invalid_attachments],
+    do: {:error, {:not_attempted, :invalid_file_source}}
+
+  defp classify({:error, {:signal_rpc_error, status, _}}) when status in [401, 403, 404, 429],
+    do: {:error, {:rejected, http_code(status)}}
+
+  defp classify({:error, {:signal_rpc_error, status, _}}) when status in 200..499,
+    do: {:error, {:rejected, :provider_failure}}
+
+  defp classify({:error, %{__struct__: _, reason: :timeout}}), do: {:error, {:unknown, :timeout, %{}}}
+  defp classify({:error, :timeout}), do: {:error, {:unknown, :timeout, %{}}}
+
+  defp classify({:error, %{__struct__: _, reason: reason}}) when reason in [:econnrefused, :nxdomain, :ehostunreach],
+    do: {:error, {:not_attempted, reason}}
+
+  defp classify({:error, {:signal_cli_error, reason}}) when is_atom(reason),
+    do: {:error, {:not_attempted, :signal_cli_unavailable}}
+
+  defp classify(error), do: error
+
+  defp http_code(401), do: :unauthorized
+  defp http_code(403), do: :forbidden
+  defp http_code(404), do: :not_found
+  defp http_code(429), do: :rate_limited
 
   defp identifier(nil), do: nil
   defp identifier(value), do: to_string(value)
