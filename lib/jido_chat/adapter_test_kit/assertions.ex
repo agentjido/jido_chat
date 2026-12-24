@@ -15,14 +15,30 @@ defmodule Jido.Chat.AdapterTestKit.Assertions do
     :ok
   end
 
-  @doc "Executes every unsupported core request and requires a typed, not-attempted failure."
+  @doc """
+  Executes every unsupported core request and requires a typed, not-attempted failure.
+
+  When `:edit_attachments` is unsupported, an EditMessage request with `files`
+  must fail the same way.
+  """
   @spec assert_unsupported_operations(module() | Jido.Chat.Client.t()) :: :ok
   def assert_unsupported_operations(%Jido.Chat.Client{} = client) do
     matrix = Jido.Chat.capabilities(client)
 
-    for {_type, {_module, operation, _fields, _shape, _schema}} <- Jido.Chat.Operations.Definitions.all(),
-        matrix[operation] == :unsupported do
-      request = Jido.Chat.AdapterTestKit.Factories.operation_request(client, operation)
+    requests =
+      for {_type, {_module, operation, _fields, _shape, _schema}} <- Jido.Chat.Operations.Definitions.all(),
+          matrix[operation] == :unsupported,
+          do: Jido.Chat.AdapterTestKit.Factories.operation_request(client, operation)
+
+    attachment_edits =
+      if matrix[:edit_attachments] == :unsupported do
+        files = [%{"id" => "file-1", "client_id" => client.id, "kind" => "file"}]
+        [Jido.Chat.AdapterTestKit.Factories.operation_request(client, :edit_message, %{"files" => files})]
+      else
+        []
+      end
+
+    for request <- requests ++ attachment_edits do
       failed = assert_operation_failure(Jido.Chat.execute(client, request), Jido.Chat.catalog(client))
       assert failed.data["code"] == "unsupported"
       assert failed.data["outcome"] == "not_attempted"

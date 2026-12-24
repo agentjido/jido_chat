@@ -10,7 +10,7 @@ Tests use public functions and independent fixtures. The host owns the messaging
 
 ### jido_chat.adapter.I1 — Adapters declare explicit support and optional extensions
 - **scope:** Adapter callbacks, Client construction, and capability discovery.
-- **must:** Require channel_type/0, capabilities/0, invoke/3, and normalize/3. Allow default_transport/0, operation_definitions/0, and event_definitions/0. Fill missing core statuses with unsupported. Reject invalid statuses and conflicting extensions without provider I/O. Discovery performs no provider call.
+- **must:** Require channel_type/0, capabilities/0, invoke/3, and normalize/3. Allow default_transport/0, operation_definitions/0, and event_definitions/0. Fill missing core statuses, including the separately declared edit_attachments feature, with unsupported. Reject invalid statuses and conflicting extensions without provider I/O. Discovery performs no provider call.
 - **kind:** functional
 - **status:** active
 
@@ -21,8 +21,8 @@ Tests use public functions and independent fixtures. The host owns the messaging
 - **status:** active
 
 ### jido_chat.adapter.I3 — Unsupported requests fail without provider I/O
-- **scope:** Every unsupported core operation and AdapterTestKit assertions.
-- **must:** Return the matching Failed Signal with code unsupported and outcome not_attempted. Never call invoke or consume a stream source. The test kit must execute these requests and validate their results.
+- **scope:** Every unsupported core operation, attachment edits without edit_attachments, and AdapterTestKit assertions.
+- **must:** Return the matching Failed Signal with code unsupported and outcome not_attempted. An EditMessage request with files fails the same way unless edit_attachments is native. Never call invoke or consume a stream source. The test kit must execute these requests and validate their results.
 - **kind:** ordering
 - **status:** active
 

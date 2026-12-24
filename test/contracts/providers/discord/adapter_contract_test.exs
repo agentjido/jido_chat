@@ -11,8 +11,9 @@ defmodule Jido.Chat.Discord.AdapterContractTest do
     assert :ok = Chat.AdapterTestKit.Assertions.assert_capability_coherence(Chat.Discord.Adapter)
     assert length(Map.keys(expected)) == 23
 
-    assert Map.new(Chat.Discord.Adapter.capabilities(), fn {k, v} -> {Atom.to_string(k), Atom.to_string(v)} end) ==
-             expected
+    {attachments, operations} = Map.pop(Chat.Discord.Adapter.capabilities(), :edit_attachments)
+    assert attachments == :unsupported
+    assert Map.new(operations, fn {k, v} -> {Atom.to_string(k), Atom.to_string(v)} end) == expected
 
     assert Chat.Discord.adapter() == Chat.Discord.Adapter
 

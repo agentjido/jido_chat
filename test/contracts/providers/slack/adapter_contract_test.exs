@@ -40,13 +40,13 @@ defmodule Jido.Chat.Slack.AdapterContractTest do
     c = client()
     capabilities = Slack.Adapter.capabilities()
 
-    assert map_size(capabilities) == 23
+    assert map_size(capabilities) == 24
 
     assert capabilities |> Enum.filter(fn {_, v} -> v == :native end) |> Enum.map(&elem(&1, 0)) |> Enum.sort() ==
              Enum.sort(native())
 
     assert capabilities |> Enum.filter(fn {_, v} -> v == :unsupported end) |> Enum.map(&elem(&1, 0)) |> Enum.sort() ==
-             [:create_thread, :start_typing]
+             [:create_thread, :edit_attachments, :start_typing]
 
     assert :ok = Chat.AdapterTestKit.Assertions.assert_capability_coherence(Slack.Adapter)
     assert Chat.capabilities(c) == capabilities

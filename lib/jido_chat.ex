@@ -103,8 +103,10 @@ defmodule Jido.Chat do
   Returns the configured adapter's operation support without I/O.
 
   Each core operation has status `:native` or `:unsupported`. Keys are canonical
-  operation names; `:send_message` covers `send_text/4`. This reads a declaration,
-  not the bot's permissions or current provider availability.
+  operation names; `:send_message` covers `send_text/4`. The `:edit_attachments`
+  key reports whether `edit_message/5` accepts `:files`; it is declared separately
+  from `:edit_message`. This reads a declaration, not the bot's permissions or
+  current provider availability.
   """
   @spec capabilities(Jido.Chat.Client.t()) :: Jido.Chat.Adapter.capabilities()
   def capabilities(%Jido.Chat.Client{adapter: adapter}), do: Jido.Chat.Adapter.capabilities(adapter)
@@ -292,9 +294,15 @@ defmodule Jido.Chat do
   @doc """
   Edits text through `Jido.Chat.EditMessage` and returns its completion Signal.
 
-  Options: `:request_id`, `:format`, `:keyboard`, `:options`, `:signal_options`, and `:timeout`.
+  Options: `:request_id`, `:format`, `:keyboard`, `:files`, `:options`, `:signal_options`, and `:timeout`.
   Formatting accepts the same values as `send_text/4`. Use `%{"rows" => []}` to
   clear a keyboard. An edit does not change the message's room, thread, or parent.
+
+  `:files` replaces the message's attachments with a list of 1 to 10 file source
+  maps, each accepted as the `source` of `send_file/4`. It needs the
+  `:edit_attachments` capability; otherwise the edit fails with an `unsupported`,
+  `not_attempted` failure before any provider call. The result's `media` reports
+  the attachments after the edit when the adapter knows them; `[]` confirms removal.
   """
   @spec edit_message(Jido.Chat.Client.t(), String.t(), String.t(), String.t(), keyword()) ::
           {:ok, Jido.Signal.t()} | {:error, term()}
@@ -304,7 +312,7 @@ defmodule Jido.Chat do
       Jido.Chat.Signal.EditMessage,
       %{"room_id" => room_id, "message_id" => message_id, "text" => text},
       opts,
-      [:format, :keyboard]
+      [:format, :keyboard, :files]
     )
   end
 

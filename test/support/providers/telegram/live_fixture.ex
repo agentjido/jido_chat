@@ -23,6 +23,7 @@ defmodule Jido.Chat.Telegram.LiveFixture do
     Map.new(Chat.Operations.Definitions.all(), fn {_, {_, operation, _, _, _}} ->
       {operation, if(operation in @native, do: :native, else: :unsupported)}
     end)
+    |> Map.put(:edit_attachments, :unsupported)
   end
 
   def cases do
