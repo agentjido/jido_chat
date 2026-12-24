@@ -13,8 +13,9 @@ defmodule Jido.Chat.Teams do
 
   ## Configuration
 
-  Client `config` and `credentials` are merged, and per-call options override
-  both.
+  Per-call options override the client `config`. Client `credentials` take
+  priority over both: a credential set on the client cannot be replaced by
+  config or per-call options, under its own name or an alias.
 
     * `:app_id` (aliases `:microsoft_app_id`, `:client_id`) - the bot's
       Microsoft App ID. Required for tokens and request verification.

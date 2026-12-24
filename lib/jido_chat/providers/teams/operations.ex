@@ -1,7 +1,7 @@
 defmodule Jido.Chat.Teams.Operations do
   @moduledoc false
   alias Jido.Chat.{Client, Signal}
-  alias Jido.Chat.Teams.{Adapter, ConversationRef}
+  alias Jido.Chat.Teams.{Adapter, Auth, ConversationRef}
 
   @before_io [
     :invalid_conversation_reference,
@@ -18,12 +18,16 @@ defmodule Jido.Chat.Teams.Operations do
   @spec invoke(atom(), Client.t() | term(), map(), keyword()) :: {:ok, map()} | {:error, term()}
   def invoke(operation, %Client{adapter: Adapter} = client, request, opts) do
     credentials = for {key, value} <- client.credentials, is_atom(key), do: {key, value}
+    # Neither the config nor per-call options can replace a client credential,
+    # under its own name or an alias that Auth.credential/2 would read first.
+    protected = Enum.flat_map(credentials, fn {key, _value} -> Auth.credential_aliases(key) end)
 
     transport_opts =
       client.config
-      |> Keyword.merge(credentials)
       |> Keyword.put(:transport, client.transport)
       |> Keyword.merge(opts)
+      |> Keyword.drop(protected)
+      |> Keyword.merge(credentials)
 
     operation
     |> call(client, request.data, transport_opts)

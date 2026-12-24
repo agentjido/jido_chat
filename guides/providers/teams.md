@@ -37,9 +37,11 @@ Without `TokenCache`, every operation requests a new OAuth token. Without
 
 ## Configuration keys
 
-Client `config` and `credentials` are merged; per-call `options:` override
-both. `config :jido_chat, Jido.Chat.Teams, app_id: ...` supplies credentials
-that are absent from both.
+Per-call `options:` override the client `config`. Client `credentials` take
+priority over both: a credential set on the client cannot be replaced by
+`config` or `options:`, under its own name or an alias. `config :jido_chat,
+Jido.Chat.Teams, app_id: ...` supplies credentials that are absent from all of
+them.
 
 | Key | Purpose |
 | --- | --- |
