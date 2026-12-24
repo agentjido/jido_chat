@@ -177,10 +177,14 @@ defmodule Jido.Chat.Teams.ConversationRef do
   defp value(map, key), do: Map.get(map, key) || Map.get(map, Atom.to_string(key))
 
   defp blank?(value), do: value in [nil, ""]
-  # Fields are text or integer IDs. Anything else (a map, list or atom) is a
-  # malformed reference, reported by cast/2 and decode/1 as an error.
+  # Fields are UTF-8 text or integer IDs. Anything else (invalid UTF-8, a map, list
+  # or atom) is a malformed reference, reported by cast/2 and decode/1 as an error.
   defp stringify(nil), do: nil
-  defp stringify(value) when is_binary(value), do: value
+
+  defp stringify(value) when is_binary(value) do
+    if String.valid?(value), do: value, else: raise(ArgumentError, "conversation reference fields must be UTF-8")
+  end
+
   defp stringify(value) when is_integer(value), do: Integer.to_string(value)
 
   defp stringify(value),

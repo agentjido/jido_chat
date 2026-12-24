@@ -117,7 +117,9 @@ unknown key ID refetches the keys, at most once per `:openid_refetch_seconds`.
 | Anything else | `NormalizationFailed` with `unsupported_item` |
 
 A malformed Activity becomes one `NormalizationFailed` fact with
-`invalid_item`; the other Activities in the delivery are kept.
+`invalid_item`; the other Activities in the delivery are kept. This includes an
+Activity whose conversation reference has a field that is not UTF-8, or whose
+encoded Room ID is longer than the 2,048-byte limit of a conversation subject.
 
 Teams reports a member who leaves and a member who is removed the same way.
 When the sender is the member, the transition is `left`; otherwise it is

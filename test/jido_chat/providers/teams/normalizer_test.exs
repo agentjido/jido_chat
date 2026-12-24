@@ -226,6 +226,20 @@ defmodule Jido.Chat.Teams.NormalizerTest do
              ]
     end
 
+    test "fails only the activity whose room cannot be a conversation subject", %{client: client} do
+      long = message(%{"conversation" => %{"id" => String.duplicate("a", 2_000), "conversationType" => "personal"}})
+      invalid_utf8 = message(%{"conversation" => %{"id" => <<0xFF>>, "conversationType" => "personal"}})
+
+      for bad <- [long, invalid_utf8] do
+        assert {:ok, delivery} = Jido.Chat.normalize(client, [message(%{}), bad])
+
+        assert Enum.map(delivery.signals, &{&1.type, &1.data["item_index"], &1.data["code"]}) == [
+                 {MessageReceived.type(), nil, nil},
+                 {NormalizationFailed.type(), 1, "invalid_item"}
+               ]
+      end
+    end
+
     test "rejects a delivery that is not an activity or a list", %{client: client} do
       assert {:error, _reason} = Jido.Chat.normalize(client, 42)
     end
