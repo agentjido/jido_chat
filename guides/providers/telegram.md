@@ -28,7 +28,11 @@ poll = Jido.Chat.Signal.Policy.new!(Jido.Chat.Telegram.Signal.SendPoll, %{
 ```
 
 Each Telegram extension registers a native `Jido.Action`, a request Signal,
-and typed `Completed` and `Failed` Signals.
+and typed `Completed` and `Failed` Signals. Build requests with the request
+module under `Jido.Chat.Telegram.Signal` or `Jido.Chat.Signal.Policy.new!/2`;
+the Action module's `new/2` delegates to the same request module.
+`actions/0`, `operations/0`, and `signal_definitions/0` list only Telegram
+extensions; `event_definitions/0` lists the core facts Telegram emits.
 Run extensions through `Jido.Chat.execute/3`, `Jido.Exec`, Flow, or a Router-selected Instruction.
 
 | Telegram Actions | Purpose |
@@ -68,8 +72,9 @@ ref = uploaded.data["result"]["resource_ref"]
 {:ok, ^uploaded} = Jido.Signal.Catalog.decode(catalog, json)
 ```
 
-Upload Signals have a 262,144-byte envelope limit. Use core `Jido.Chat.SendFile`
-with a client-scoped local file reference for larger uploads. Do not put tokens
+Upload Signals have a 262,144-byte envelope limit, and inline `content_base64`
+is capped at 240,000 characters, about 175 KB of file data. Use core
+`Jido.Chat.SendFile` with a client-scoped local file reference for larger uploads. Do not put tokens
 or raw provider structs in a Signal.
 
 ```elixir
@@ -103,7 +108,7 @@ Jido.Chat.edit_message(client, room_id, message_id, "Updated")
 Jido.Chat.add_reaction(client, room_id, message_id, "👍")
 Jido.Chat.remove_reaction(client, room_id, message_id, "👍")
 Jido.Chat.delete_message(client, room_id, message_id)
-{:ok, downloaded} = Jido.Chat.download_file(client, resource_ref)
+{:ok, downloaded} = Jido.Chat.download_file(client, ref)
 bytes = Base.decode64!(downloaded.data["result"]["content_base64"])
 {:ok, metadata} = Jido.Chat.fetch_metadata(client, room_id)
 {:ok, typing} = Jido.Chat.start_typing(client, room_id)
@@ -141,13 +146,16 @@ The source is consumed once in the Jido.Exec execution task. The adapter adds no
 worker, queue, process tree, or stored stream state. A host can also compose the
 individual SendDraft and SendMessage Actions directly, as in the Flow above.
 
-`FetchUpdates` accepts `offset`, `limit`, `timeout`, and `allowed_updates`. Its
-result contains serialized native Signal envelopes. Decode them with `Jido.Chat.catalog(client)`. The host stores `next_offset` and schedules the next call. A host with
+`FetchUpdates` accepts `offset`, `limit`, `timeout`, and `allowed_updates`.
+Its `timeout` is Telegram's long-poll wait in seconds, from 0 to 50, not the
+execution `timeout` in milliseconds. Its result contains serialized native Signal envelopes. Decode them with `Jido.Chat.catalog(client)`. The host stores `next_offset` and schedules the next call. A host with
 webhook delivery passes each update to `Jido.Chat.normalize/3` instead.
 
 The host supplies credentials and owns listeners, acknowledgements, duplicate
 checks, storage, and retries. The adapter does not retain Clients or provider
-deliveries. Use `transport: MyTransport` to select a test or host transport.
+deliveries. To select a test or host transport, pass a module that implements
+`Jido.Chat.Telegram.Transport` to `Jido.Chat.Client.new!/2` as
+`transport: MyTransport`. The default is `Jido.Chat.Telegram.Transport.ExGramClient`.
 
 Binding, resource storage, listener factories, and managed ingress workers are
 removed. Low-level provider transports remain available. Normalizer and Membership are internal helpers.
@@ -248,7 +256,11 @@ media Actions share the same source schema and upload implementation.
 
 Put a webhook secret in `Client.credentials.secret_token`. SetWebhook sends it
 privately. `Jido.Chat.Telegram.Webhook.verify(client, headers)` checks that secret
-without I/O. The host owns HTTP responses, polling loops, offsets, and retries.
+without I/O. It reads the `x-telegram-bot-api-secret-token` header in any case
+from a map or a list of `{name, value}` pairs. It returns
+`{:error, :missing_webhook_secret}` when the Client has no secret and
+`{:error, :invalid_webhook_secret}` when the header is absent or wrong. The host
+owns HTTP responses, polling loops, offsets, and retries.
 
 The shared Action, Flow, Router, and Dispatch proof is in the core package at
 `integration/stateless`. See the core `guides/static_sdk.md` for the full API.
@@ -272,6 +284,76 @@ Signals with the Catalog before execution. Secrets and streaming sources stay
 in private context. Failures retain only safe codes,
 outcomes, and optional `retry_after_ms`; raw Telegram errors are not exposed.
 A partial stream failure or execution deadline has an unknown provider outcome.
+
+## Incoming messages
+
+Chat IDs such as `room_id` are strings, for example `"123456789"` or
+`"-1001234567890"`. Take them from a received message's `room_id`.
+
+- `thread_id` is set only for a message in a forum topic, that is, when
+  Telegram sends `is_topic_message: true`. Telegram also puts
+  `message_thread_id` on an ordinary reply, where it names the replied-to
+  message; that reply has `reply_to_id` and no `thread_id`. A reply inside a
+  topic has both. Callback queries and slash commands follow the same rule.
+  Forum service messages (`ThreadStarted`, `ThreadChanged`) always carry the
+  topic ID.
+- Audio media carry `audio_role`: `"voice_note"` for a Telegram `voice`
+  message and `"audio_file"` for an uploaded `audio` file. Documents with an
+  audio MIME type have kind `"audio"` and no role.
+- When the replied-to message has media, `reply_context["media"]` holds it,
+  separate from the reply's own `media`. A text reply to a voice note has no
+  `media` of its own and the voice note in `reply_context["media"]`.
+
+## Client config
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `:bot_id`, `:bot_username` | none | Mark the bot's own messages and mentions |
+| `:stream_delivery` | `:auto` | `:auto`, `:draft`, or `:edit` for `stream_text` |
+| `:receive_timeout` | `60_000` | Milliseconds to wait for a Bot API response or a file download |
+| `:connect_timeout` | `30_000` | Milliseconds to open a connection |
+| `:pool_timeout` | `5_000` | Milliseconds to wait for a pooled connection |
+| `:base_url`, `:connect_options`, `:finch`, `:adapter_opts` | Telegram defaults | HTTP settings for `ExGramClient` |
+
+Per-call `options:` are merged over the Client config. `Jido.Chat` operation
+functions default to an execution `timeout` of `:infinity`, but the default
+transport ends every HTTP request at `:receive_timeout`. A `getUpdates` long
+poll needs a `:receive_timeout` longer than its `timeout` in seconds.
+
+## Errors
+
+| Provider result | Code | Outcome |
+| --- | --- | --- |
+| HTTP 401, 403, 404 | `unauthorized`, `forbidden`, `not_found` | `rejected` |
+| HTTP 429 | `rate_limited` with `retry_after_ms` | `rejected` |
+| Other HTTP 4xx | `provider_failure` | `rejected` |
+| Request or download timeout | `timeout` | `unknown`: Telegram may have received the request |
+| Other transport failures, 5xx, malformed bodies | `provider_failure` | `unknown` |
+| Missing token, legacy options, invalid input | `provider_failure` | `not_attempted` |
+
+## Features from 1.x
+
+Ported to v3: audio roles on incoming audio, the forum topic and reply
+distinction, and quoted media through `reply_context`. `open_thread/3` is core
+`create_thread`, and the Extensions functions are native Actions or core
+`download_file`.
+
+Not ported:
+
+- `post_ephemeral` with `fallback_to_dm: true`. Telegram has no ephemeral
+  messages, and the v3 PostEphemeral request and message result cannot ask
+  for or report a DM fallback. Capabilities are static per adapter, so an
+  opt-in fallback cannot be advertised for some Clients only. Use `open_dm`
+  and `send_message` to send the text privately.
+- `fetch_thread`. 1.x served it from core without a Telegram request, and the
+  Bot API has no call that reads one forum topic, so v3 cannot verify a
+  topic. Use `create_thread` results and `ThreadStarted` facts.
+- `post_channel_message`. v3 has no such operation; `send_message` to the
+  channel's `room_id` posts to a channel.
+- `PollingWorker`, `Ingress`, `listener_child_specs/2`, `handle_webhook/2`,
+  `format_webhook_response/2`, and the option and value structs, removed by
+  design. Use `Jido.Chat.Telegram.Source`, `Jido.Chat.normalize/3` with
+  `Jido.Chat.Telegram.Webhook.verify/2`, and request Signal data.
 
 `OpenDm` verifies an existing private destination with `getChat`. It does not
 create access to a user who has not opened a bot conversation. Incoming forum

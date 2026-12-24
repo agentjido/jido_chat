@@ -208,6 +208,32 @@ defmodule Jido.Chat.Telegram.NativeActionsTest do
     assert {:ok, ^completed} = Jido.Signal.Catalog.decode(catalog, json)
   end
 
+  test "actions/0 lists every Telegram Action module and catalog/0 matches the configured catalog" do
+    {:ok, modules} = :application.get_key(:jido_chat, :modules)
+
+    telegram_actions =
+      Enum.filter(modules, fn module ->
+        String.starts_with?(inspect(module), "Jido.Chat.Telegram.") and Code.ensure_loaded?(module) and
+          function_exported?(module, :run, 2) and function_exported?(module, :signal_definition, 0)
+      end)
+
+    assert Enum.sort(Telegram.actions()) == Enum.sort(telegram_actions)
+
+    # Action constructors delegate to the request Signal module, so both build the same Signal.
+    for action <- Telegram.actions() do
+      request = action.signal_definition()
+      assert String.starts_with?(inspect(request), "Jido.Chat.Telegram.Signal.")
+      assert action.type() == request.type()
+      assert action.dataschema() == request.dataschema()
+    end
+
+    refute Enum.any?(Telegram.signal_definitions(), &String.starts_with?(inspect(&1), "Jido.Chat.Signal."))
+    assert Enum.all?(Telegram.event_definitions(), &String.starts_with?(inspect(&1), "Jido.Chat.Signal."))
+
+    client = Client.new!(Telegram.Adapter, id: "telegram.catalog", credentials: %{token: "token"})
+    assert Telegram.catalog() == Jido.Chat.catalog(client)
+  end
+
   test "unsupported media captions and non-numeric draft rooms fail before I/O" do
     for action <- [Telegram.SendSticker, Telegram.SendVideoNote] do
       valid =

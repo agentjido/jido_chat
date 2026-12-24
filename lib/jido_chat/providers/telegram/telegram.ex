@@ -3,8 +3,36 @@ defmodule Jido.Chat.Telegram do
   Telegram adapter for `Jido.Chat`.
 
   Use core Chat Actions with this adapter. Telegram-specific Actions use the
-  same Client, Signal, Flow, and Router contracts. The host owns all runtime
-  processes, update offsets, draft timing, and retries.
+  same Client, Signal, Flow, and Router contracts. The adapter starts no
+  processes. The host owns update offsets and retries. The adapter supplies
+  only defaults the host can override: `stream_text` writes intermediate
+  updates every 1000 ms, and `Jido.Chat.Telegram.Source` polls every 1000 ms.
+
+  Build request Signals with the request modules under
+  `Jido.Chat.Telegram.Signal` (or `Jido.Chat.Signal.Policy.new!/2`). Each Action
+  module, such as `Jido.Chat.Telegram.SendPoll`, delegates its `new/2` and
+  related functions to that request module, so both build the same Signal.
+
+  Discovery scope: `actions/0`, `operations/0`, and `signal_definitions/0`
+  return only the Telegram extension modules; core Actions and Signals are in
+  `Jido.Chat.actions/0` and `Jido.Chat.signal_definitions/0`.
+  `event_definitions/0` returns the core incoming fact modules Telegram emits.
+  `catalog/0` combines core and Telegram definitions.
+
+  ## Client config
+
+    * `:bot_id` and `:bot_username` - identify the bot in incoming facts
+      (`is_self`, `mentioned`).
+    * `:stream_delivery` - `:auto` (default), `:draft`, or `:edit`.
+    * `:receive_timeout` - milliseconds to wait for a Bot API response or a
+      file download (default 60,000). A timeout fails with code `:timeout`
+      and outcome `unknown`, because Telegram may have received the request.
+    * `:connect_timeout` (default 30,000) and `:pool_timeout` (default 5,000)
+      - connection deadlines in milliseconds.
+    * `:base_url`, `:connect_options`, `:finch`, and `:adapter_opts` - HTTP
+      settings for the default `ExGramClient` transport.
+
+  Per-call `options:` are merged over the Client config.
   """
 
   alias Jido.Chat.Operations.Definition, as: Operation
@@ -43,7 +71,11 @@ defmodule Jido.Chat.Telegram do
   @spec signal_definitions() :: [module()]
   def signal_definitions, do: Enum.flat_map(Adapter.operation_definitions(), &Operation.signal_definitions/1)
 
-  @doc "Returns a catalog with core Chat and Telegram extension definitions."
+  @doc """
+  Returns a catalog with core Chat and Telegram extension definitions.
+
+  It equals `Jido.Chat.catalog(client)` for a Telegram Client and needs no Client.
+  """
   @spec catalog() :: Jido.Signal.Catalog.t()
   def catalog, do: Jido.Signal.Catalog.new!(Jido.Chat.signal_definitions() ++ signal_definitions())
 end
