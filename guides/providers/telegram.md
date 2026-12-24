@@ -310,15 +310,16 @@ Chat IDs such as `room_id` are strings, for example `"123456789"` or
 | --- | --- | --- |
 | `:bot_id`, `:bot_username` | none | Mark the bot's own messages and mentions |
 | `:stream_delivery` | `:auto` | `:auto`, `:draft`, or `:edit` for `stream_text` |
-| `:receive_timeout` | `60_000` | Milliseconds to wait for a Bot API response or a file download |
+| `:receive_timeout` | `60_000` | Milliseconds to wait for a Bot API response or for each read of a file download |
+| `:download_timeout` | `300_000` | Total milliseconds for a file download |
 | `:connect_timeout` | `30_000` | Milliseconds to open a connection |
 | `:pool_timeout` | `5_000` | Milliseconds to wait for a pooled connection |
 | `:base_url`, `:connect_options`, `:finch`, `:adapter_opts` | Telegram defaults | HTTP settings for `ExGramClient` |
 
 Per-call `options:` are merged over the Client config. `Jido.Chat` operation
 functions default to an execution `timeout` of `:infinity`, but the default
-transport ends every HTTP request at `:receive_timeout`. A `getUpdates` long
-poll needs a `:receive_timeout` longer than its `timeout` in seconds.
+transport ends every HTTP request at `:receive_timeout` and every file download
+at `:download_timeout`. A `getUpdates` long poll needs a `:receive_timeout` longer than its `timeout` in seconds.
 
 ## Errors
 

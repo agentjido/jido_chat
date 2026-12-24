@@ -523,4 +523,54 @@ defmodule Jido.Chat.Telegram.Transport.ExGramClientTest do
     assert Keyword.get(opts, :show_alert) == true
     assert Keyword.get(opts, :token) == "abc"
   end
+
+  # Each read arrives well within receive_timeout, but the whole body takes
+  # about two seconds, so only a total download bound stops it.
+  defp stalled_file_server do
+    {:ok, listen} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true, ip: {127, 0, 0, 1}])
+    {:ok, port} = :inet.port(listen)
+
+    spawn_link(fn ->
+      {:ok, socket} = :gen_tcp.accept(listen)
+      {:ok, _request} = :gen_tcp.recv(socket, 0, 5_000)
+      :ok = :gen_tcp.send(socket, "HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n")
+
+      Enum.reduce_while(1..100, :ok, fn _, :ok ->
+        Process.sleep(20)
+        if :gen_tcp.send(socket, "x") == :ok, do: {:cont, :ok}, else: {:halt, :closed}
+      end)
+
+      receive do
+        :stop -> :ok
+      end
+    end)
+
+    port
+  end
+
+  test "a stalled download ends at download_timeout with an unknown timeout" do
+    port = stalled_file_server()
+
+    client =
+      Jido.Chat.Client.new!(Jido.Chat.Telegram.Adapter,
+        id: "telegram",
+        credentials: %{token: "abc"},
+        config: [
+          ex_gram_module: MockExGram,
+          base_url: "http://127.0.0.1:#{port}",
+          receive_timeout: 5_000,
+          download_timeout: 300
+        ]
+      )
+
+    request =
+      Jido.Chat.Signal.Policy.new!(Jido.Chat.Signal.DownloadFile, %{
+        "client_id" => "telegram",
+        "request_id" => "download",
+        "resource_ref" => %{"client_id" => "telegram", "kind" => "media", "id" => "telegram://file/file-1"}
+      })
+
+    assert {:error, {:unknown, :timeout, %{}}} =
+             Jido.Chat.Telegram.Operations.invoke(:download_file, client, request, [])
+  end
 end

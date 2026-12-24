@@ -24,9 +24,13 @@ defmodule Jido.Chat.Telegram do
     * `:bot_id` and `:bot_username` - identify the bot in incoming facts
       (`is_self`, `mentioned`).
     * `:stream_delivery` - `:auto` (default), `:draft`, or `:edit`.
-    * `:receive_timeout` - milliseconds to wait for a Bot API response or a
-      file download (default 60,000). A timeout fails with code `:timeout`
-      and outcome `unknown`, because Telegram may have received the request.
+    * `:receive_timeout` - milliseconds to wait for a Bot API response or for
+      each read of a file download (default 60,000). A timeout fails with code
+      `:timeout` and outcome `unknown`, because Telegram may have received the
+      request.
+    * `:download_timeout` - total milliseconds for a file download (default
+      300,000). A download that is still running fails with code `:timeout`
+      and outcome `unknown`.
     * `:connect_timeout` (default 30,000) and `:pool_timeout` (default 5,000)
       - connection deadlines in milliseconds.
     * `:base_url`, `:connect_options`, `:finch`, and `:adapter_opts` - HTTP
