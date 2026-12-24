@@ -52,6 +52,20 @@ defmodule Jido.Chat.Slack.Webhook do
 
   def decode(_, _), do: {:error, :invalid_body}
 
+  @doc """
+  Returns the HTTP response that echoes a Slack `url_verification` challenge.
+
+  Slack sends this request once when an Events API request URL is saved. Answer it
+  with the returned map after `verify/4` and `decode/2`. Any other payload returns
+  `:error` and goes to `Jido.Chat.normalize/3`.
+  """
+  @spec challenge(map()) :: {:ok, %{status: 200, body: String.t()}} | :error
+  def challenge(%{"type" => "url_verification", "challenge" => challenge})
+      when is_binary(challenge) and challenge != "",
+      do: {:ok, %{status: 200, body: challenge}}
+
+  def challenge(_payload), do: :error
+
   @doc "Builds an optional plain HTTP response value for an interaction."
   @spec response(term(), keyword()) :: map() | nil
   def response(result, opts \\ []), do: InteractionResponse.webhook_response(result, opts)

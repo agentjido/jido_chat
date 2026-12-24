@@ -223,7 +223,6 @@ defmodule Jido.Chat.Slack.NormalizerTest do
     for input <- [
           nil,
           %{},
-          %{"type" => "url_verification", "challenge" => "private"},
           event("message", %{"user" => nil})
         ] do
       assert {:ok, %{signals: [failure]}} = Jido.Chat.normalize(client(), input)

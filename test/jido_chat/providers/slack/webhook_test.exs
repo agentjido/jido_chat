@@ -39,6 +39,39 @@ defmodule Jido.Chat.Slack.WebhookTest do
     assert Webhook.response({:reply, "ok"}) == %{status: 200, body: "ok"}
   end
 
+  test "a url_verification request is echoed and produces no chat fact" do
+    secret = "signing-secret"
+
+    body =
+      ~s({"token":"legacy","challenge":"3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P","type":"url_verification"})
+
+    timestamp = "1700000000"
+
+    signature =
+      "v0=" <>
+        Base.encode16(:crypto.mac(:hmac, :sha256, secret, "v0:#{timestamp}:#{body}"), case: :lower)
+
+    headers = %{
+      "content-type" => "application/json",
+      "x-slack-request-timestamp" => timestamp,
+      "x-slack-signature" => signature
+    }
+
+    client = Jido.Chat.Client.new!(Adapter, id: "slack-webhook", credentials: %{signing_secret: secret})
+
+    assert :ok = Webhook.verify(client, body, headers, now: 1_700_000_000)
+    assert {:ok, payload} = Webhook.decode(body, headers)
+
+    assert Webhook.challenge(payload) ==
+             {:ok, %{status: 200, body: "3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P"}}
+
+    assert {:ok, %{signals: []}} = Jido.Chat.normalize(client, payload)
+
+    assert Webhook.challenge(%{"type" => "event_callback", "challenge" => "x"}) == :error
+    assert Webhook.challenge(%{"type" => "url_verification"}) == :error
+    assert Webhook.challenge(%{"type" => "url_verification", "challenge" => ""}) == :error
+  end
+
   test "a host can build the HTTP interaction reply from the request and result" do
     builder = fn %{mode: :webhook, request: %{id: "R1"}, result: :ok}, opts ->
       assert opts[:request] == %{id: "R1"}

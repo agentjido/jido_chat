@@ -184,6 +184,9 @@ defmodule Jido.Chat.Slack.Normalizer do
     })
   end
 
+  # Slack's request URL check carries no chat fact; Webhook.challenge/1 answers it.
+  defp map_item(_, "url_verification", _payload, _item_id), do: {:ok, []}
+
   defp map_item(c, kind, payload, item_id) when kind in ["member_joined_channel", "member_left_channel"] do
     joined = kind == "member_joined_channel"
     participant_id = identifier(field(payload, "user"))
