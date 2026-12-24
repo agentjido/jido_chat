@@ -52,6 +52,21 @@ defmodule Jido.Chat.WhatsApp.ReviewRegressionTest do
     assert failed.data["item_index"] == 1
   end
 
+  test "a room that cannot form a conversation subject fails only its own item" do
+    valid = %{id: "ok", channel_jid: @room, from_jid: "15550002222@s.whatsapp.net", type: :text, text: "hello"}
+
+    for room <- [String.duplicate("1", 2_049) <> "@s.whatsapp.net", <<0xFF, 0xFE>> <> "@g.us"] do
+      bad = %{valid | id: "bad", channel_jid: room}
+
+      assert {:ok, %{signals: [received, failed]}} = Chat.normalize(client(), [valid, bad])
+      assert received.type == Jido.Chat.Signal.MessageReceived.type()
+      assert failed.type == Jido.Chat.Signal.NormalizationFailed.type()
+      assert failed.data["item_index"] == 1
+      refute Map.has_key?(failed.data, "room_id")
+      assert failed.subject == nil
+    end
+  end
+
   test "an Amarula edit keeps its new text" do
     edit = %Amarula.Msg{
       id: "e1",
