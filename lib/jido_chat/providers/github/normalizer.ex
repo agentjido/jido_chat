@@ -71,19 +71,20 @@ defmodule Jido.Chat.GitHub.Normalizer do
         "sender" => actor(comment["user"] || item["sender"]) || %{"id" => "unknown"},
         "text" => comment["body"] || ""
       }
-      |> optional("timestamp", comment["updated_at"] || comment["created_at"])
-      |> maybe_received(definition, issue)
+      |> maybe_received(definition, comment, issue)
 
     signal(client, definition, room_id, data)
   end
 
-  defp maybe_received(data, MessageReceived, issue) do
+  # MessageUpdated has no timestamp or conversation fields.
+  defp maybe_received(data, MessageReceived, comment, issue) do
     data
     |> Map.put("conversation_kind", "thread")
     |> optional("conversation_name", issue && issue["title"])
+    |> optional("timestamp", comment["created_at"])
   end
 
-  defp maybe_received(data, _, _), do: data
+  defp maybe_received(data, _, _, _), do: data
 
   defp failure(client, delivery_id, item, index, code, room_id) do
     data =

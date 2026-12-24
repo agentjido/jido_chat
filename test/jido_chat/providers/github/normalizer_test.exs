@@ -39,6 +39,20 @@ defmodule Jido.Chat.GitHub.NormalizerTest do
            } = signal.data
   end
 
+  test "normalizes an edited comment with timestamps as an update", %{client: client} do
+    edited = put_in(@comment["action"], "edited") |> put_in(["comment", "updated_at"], "2026-01-02T00:00:00Z")
+
+    assert {:ok, %{signals: [updated]}} = Jido.Chat.normalize(client, edited)
+    assert updated.type == "jido.chat.message.updated"
+
+    assert updated.data |> Map.drop(["item_id", "delivery_id"]) == %{
+             "room_id" => "agentjido/chat#1",
+             "message_id" => "9",
+             "sender" => %{"id" => "2", "username" => "octocat"},
+             "text" => "hello"
+           }
+  end
+
   test "keeps normalized item order and reports unsupported items", %{client: client} do
     assert {:ok, delivery} = Jido.Chat.normalize(client, [@comment, :invalid, %{"action" => "created"}])
     assert [received, invalid, unknown] = delivery.signals
