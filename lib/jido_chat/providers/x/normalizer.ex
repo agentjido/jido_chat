@@ -5,13 +5,14 @@ defmodule Jido.Chat.X.Normalizer do
 
   alias Jido.Chat.{Client, Delivery}
   alias Jido.Chat.Signal.{Identity, MessageReceived, NormalizationFailed, Policy}
+  alias Jido.Chat.X.Media
 
   @doc false
   @spec normalize(Client.t() | term(), term()) ::
           {:ok, Delivery.t()} | {:error, Jido.Chat.Errors.Contract.t()}
   def normalize(%Client{} = client, input) when is_map(input) or is_list(input) do
     events = inputs(input)
-    delivery_id = "x:" <> digest({client.id, Enum.map(events, &event_key/1)})
+    delivery_id = "x:" <> digest({client.id, Enum.map(events, fn {event, _includes} -> event_key(event) end)})
 
     # Each malformed event becomes its own NormalizationFailed fact. There is no
     # catch-all: an exception here is an adapter defect, which
@@ -24,22 +25,27 @@ defmodule Jido.Chat.X.Normalizer do
 
   defp inputs(items) when is_list(items), do: Enum.flat_map(items, &inputs/1)
 
+  # Each event keeps its payload's included media for attachment lookup.
   defp inputs(payload) do
-    cond do
-      is_list(field(payload, "direct_message_events")) -> field(payload, "direct_message_events")
-      is_list(field(payload, "dm_events")) -> field(payload, "dm_events")
-      is_list(field(payload, "data")) -> field(payload, "data")
-      is_map(field(payload, "dm_event")) -> [field(payload, "dm_event")]
-      true -> [payload]
-    end
+    events =
+      cond do
+        is_list(field(payload, "direct_message_events")) -> field(payload, "direct_message_events")
+        is_list(field(payload, "dm_events")) -> field(payload, "dm_events")
+        is_list(field(payload, "data")) -> field(payload, "data")
+        is_map(field(payload, "dm_event")) -> [field(payload, "dm_event")]
+        true -> [payload]
+      end
+
+    includes = Media.includes(payload)
+    Enum.map(events, &{&1, includes})
   end
 
   defp map_events(client, delivery_id, events) do
     result =
       events
       |> Enum.with_index()
-      |> Enum.reduce_while({:ok, []}, fn {event, index}, {:ok, acc} ->
-        case map_event(client, delivery_id, event, index) do
+      |> Enum.reduce_while({:ok, []}, fn {{event, includes}, index}, {:ok, acc} ->
+        case map_event(client, delivery_id, event, includes, index) do
           {:ok, signal} -> {:cont, {:ok, [signal | acc]}}
           error -> {:halt, error}
         end
@@ -51,18 +57,18 @@ defmodule Jido.Chat.X.Normalizer do
     end
   end
 
-  defp map_event(client, delivery_id, event, index) when is_map(event) do
+  defp map_event(client, delivery_id, event, includes, index) when is_map(event) do
     details = event_details(event)
 
     with true <- message_event?(details),
-         {:ok, signal} <- message_signal(client, delivery_id, event, details) do
+         {:ok, signal} <- message_signal(client, delivery_id, event, includes, details) do
       {:ok, signal}
     else
       _ -> failure(client, delivery_id, event, index, details.kind, details.room_id)
     end
   end
 
-  defp map_event(client, delivery_id, event, index),
+  defp map_event(client, delivery_id, event, _includes, index),
     do: failure(client, delivery_id, event, index, "invalid", nil)
 
   defp event_details(event) do
@@ -94,7 +100,7 @@ defmodule Jido.Chat.X.Normalizer do
       present?(details.message_id) and present?(details.sender_id)
   end
 
-  defp message_signal(client, delivery_id, event, details) do
+  defp message_signal(client, delivery_id, event, includes, details) do
     data =
       %{
         "item_id" => "x:item:" <> event_key(event),
@@ -106,6 +112,7 @@ defmodule Jido.Chat.X.Normalizer do
         "conversation_kind" => "direct"
       }
       |> optional("thread_id", details.conversation_id)
+      |> optional("media", non_empty(Media.items(client.id, event, includes)))
       |> optional(
         "timestamp",
         identifier(field(event, "created_at") || field(event, "created_timestamp"))
@@ -155,5 +162,7 @@ defmodule Jido.Chat.X.Normalizer do
   defp canonical(value), do: value
   defp canonical_key(key) when is_atom(key) or is_binary(key), do: to_string(key)
   defp canonical_key(key), do: canonical(key)
+  defp non_empty([]), do: nil
+  defp non_empty(list), do: list
   defp present?(value), do: is_binary(value) and value != ""
 end

@@ -4,7 +4,7 @@ defmodule Jido.Chat.X.Operations do
   import Jido.Chat.X.Fields
 
   alias Jido.Chat.{Client, Signal}
-  alias Jido.Chat.X.Adapter
+  alias Jido.Chat.X.{Adapter, Media}
   alias Jido.Chat.X.Transport.XdkClient
 
   @doc false
@@ -23,7 +23,7 @@ defmodule Jido.Chat.X.Operations do
 
   defp call(:send_message, client, data, opts) do
     with {:ok, raw} <- send_text(client, data["room_id"], data["text"], opts) do
-      message(raw, data["room_id"], "sent")
+      message(raw, data["room_id"], "sent", client.id)
     end
   end
 
@@ -35,7 +35,7 @@ defmodule Jido.Chat.X.Operations do
 
   defp call(:fetch_message, client, data, opts) do
     with {:ok, raw} <- client.transport.fetch_dm_event(data["message_id"], opts),
-         {:ok, message} <- message(raw, data["room_id"], "received") do
+         {:ok, message} <- message(raw, data["room_id"], "received", client.id) do
       in_room(message, data["room_id"])
     end
   end
@@ -46,7 +46,7 @@ defmodule Jido.Chat.X.Operations do
 
     with {:ok, raw} <- fetch_history(client, room_id, query),
          events when is_list(events) <- page_events(raw),
-         {:ok, messages} <- map_messages(events, room_id) do
+         {:ok, messages} <- map_messages(events, room_id, client.id, Media.includes(raw)) do
       next_cursor = path(raw, ["meta", "next_token"])
 
       {:ok, %{"messages" => messages, "next_cursor" => next_cursor, "complete" => is_nil(next_cursor)}}
@@ -127,12 +127,12 @@ defmodule Jido.Chat.X.Operations do
   end
 
   # A conversation history also lists participant join and leave events.
-  defp map_messages(events, room_id) do
+  defp map_messages(events, room_id, client_id, includes) do
     result =
       events
       |> Enum.reject(&(is_map(&1) and field(&1, "event_type") not in [nil, "MessageCreate"]))
       |> Enum.reduce_while({:ok, []}, fn event, {:ok, acc} ->
-        case message(event, room_id, "received") do
+        case message(event, room_id, "received", client_id, includes) do
           {:ok, value} -> {:cont, {:ok, [value | acc]}}
           error -> {:halt, error}
         end
@@ -150,8 +150,12 @@ defmodule Jido.Chat.X.Operations do
 
   defp in_room(message, _room_id), do: {:ok, message}
 
-  defp message(raw, requested_room, status) when is_map(raw) do
+  defp message(raw, requested_room, status, client_id),
+    do: message(raw, requested_room, status, client_id, Media.includes(raw))
+
+  defp message(raw, requested_room, status, client_id, includes) when is_map(raw) do
     raw = if is_map(field(raw, "data")), do: field(raw, "data"), else: raw
+    media = Media.items(client_id, raw, includes)
 
     result =
       %{"id" => event_id(raw), "room_id" => requested_room, "status" => status}
@@ -167,6 +171,7 @@ defmodule Jido.Chat.X.Operations do
         "thread_id",
         identifier(field(raw, "dm_conversation_id") || field(raw, "conversation_id"))
       )
+      |> optional("media", if(media != [], do: media))
       |> optional(
         "timestamp",
         identifier(field(raw, "created_at") || field(raw, "created_timestamp"))
@@ -178,7 +183,7 @@ defmodule Jido.Chat.X.Operations do
     end
   end
 
-  defp message(_, _, _), do: {:error, :invalid_provider_result}
+  defp message(_, _, _, _, _), do: {:error, :invalid_provider_result}
 
   defp actor(nil), do: nil
   defp actor(id), do: %{"id" => id}
