@@ -6,6 +6,7 @@ defmodule Jido.Chat.Operations.Builtins do
   # Generate the shipped native Actions from their operation tables. The
   # forwarding functions preserve the existing Action API.
   @doc false
+  @spec define(module(), module(), Jido.Joi.schema(), String.t(), keyword(), Macro.Env.t()) :: Operation.t()
   def define(action, request, result_schema, name, opts, env) do
     operation = %Operation{
       action: action,
@@ -20,6 +21,7 @@ defmodule Jido.Chat.Operations.Builtins do
   end
 
   @doc false
+  @spec define(Operation.t(), String.t(), keyword(), Macro.Env.t()) :: Operation.t()
   def define(%Operation{} = operation, name, opts, env) do
     %{action: action, request: request, completed: completed, failed: failed, result_schema: result_schema} = operation
     Code.ensure_compiled!(request)

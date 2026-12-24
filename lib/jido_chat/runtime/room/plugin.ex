@@ -175,6 +175,7 @@ defmodule Jido.Chat.Runtime.Room.Plugin do
   end
 
   @doc false
+  @spec hydrate_state(module() | Jido.Agent.t(), module(), String.t()) :: {:ok, map()} | {:error, term()}
   def hydrate_state(definition, runtime, room_id) do
     definition = Jido.Agent.definition(definition)
     plugin = Enum.find(definition.plugins, &(&1.provider == __MODULE__))
@@ -202,6 +203,7 @@ defmodule Jido.Chat.Runtime.Room.Plugin do
   end
 
   @doc false
+  @spec validate_durable_definition(module() | Jido.Agent.t(), module()) :: :ok | {:error, term()}
   def validate_durable_definition(definition, runtime) do
     definition = Jido.Agent.definition(definition)
 

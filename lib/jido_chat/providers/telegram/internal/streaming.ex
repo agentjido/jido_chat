@@ -3,6 +3,7 @@ defmodule Jido.Chat.Telegram.Streaming do
   alias Jido.Chat.Markdown.StreamRenderer
 
   @doc false
+  @spec run(Jido.Chat.Client.t(), Jido.Signal.t(), keyword()) :: {:ok, term()} | {:error, term()}
   def run(client, request, opts) do
     {chunks, opts} = Keyword.pop(opts, :stream)
 

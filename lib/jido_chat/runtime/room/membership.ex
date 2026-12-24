@@ -23,6 +23,7 @@ defmodule Jido.Chat.Runtime.Room.Membership do
   @type t :: %__MODULE__{}
 
   @doc "Returns the supported membership statuses."
+  @spec statuses() :: [status()]
   def statuses, do: @statuses
 
   @doc "Builds one validated membership."
@@ -60,6 +61,7 @@ defmodule Jido.Chat.Runtime.Room.Membership do
   def new(_value), do: {:error, :invalid_membership}
 
   @doc "Builds one membership or raises."
+  @spec new!(map() | t()) :: t()
   def new!(attrs), do: unwrap!(new(attrs))
 
   @doc "Builds the next status revision."

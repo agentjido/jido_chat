@@ -23,6 +23,7 @@ defmodule Jido.Chat.Card.ChartSeries do
   defstruct Jido.Joi.struct_fields(@schema)
 
   @doc "Returns the schema for a chart series."
+  @spec schema() :: Jido.Joi.schema()
   def schema, do: @schema
 
   @doc "Creates a named chart series."
@@ -37,6 +38,7 @@ defmodule Jido.Chat.Card.ChartSeries do
   end
 
   @doc false
+  @spec validate(Jido.Joi.schema(), t()) :: :ok | {:error, String.t()}
   def validate(_schema, %__MODULE__{values: values}) do
     if Enum.all?(values, &is_number/1), do: :ok, else: {:error, "series values must be numeric"}
   end

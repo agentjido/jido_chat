@@ -2,6 +2,7 @@ defmodule Jido.Chat.Slack.InteractionResponse do
   @moduledoc "Builds Slack HTTP and Socket Mode response payloads."
 
   @doc "Builds an optional plain webhook response map."
+  @spec webhook_response(term(), keyword()) :: map() | nil
   def webhook_response(result, opts \\ []) do
     context = %{mode: :webhook, result: result, request: opts[:request]}
 
@@ -14,6 +15,7 @@ defmodule Jido.Chat.Slack.InteractionResponse do
   end
 
   @doc "Builds a Socket Mode acknowledgement for one envelope."
+  @spec socket_ack_payload(map(), term(), keyword()) :: map()
   def socket_ack_payload(envelope, sink_result, opts \\ []) do
     ack = %{"envelope_id" => field(envelope, "envelope_id")}
 

@@ -28,9 +28,11 @@ defmodule Jido.Chat.StreamChunk do
   defstruct Jido.Joi.struct_fields(@schema)
 
   @doc "Returns the Joi schema for StreamChunk."
+  @spec schema() :: Jido.Joi.schema()
   def schema, do: @schema
 
   @doc "Creates a stream chunk from normalized map input."
+  @spec new(t() | map()) :: t()
   def new(%__MODULE__{} = chunk), do: chunk |> Map.from_struct() |> new()
 
   def new(attrs) when is_map(attrs) do

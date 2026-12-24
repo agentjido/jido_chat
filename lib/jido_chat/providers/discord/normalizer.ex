@@ -3,6 +3,8 @@ defmodule Jido.Chat.Discord.Normalizer do
   alias Jido.Chat.Signal
 
   @doc "Convert private provider input to a scoped public delivery."
+  @spec normalize(Jido.Chat.Client.t(), term()) ::
+          {:ok, Jido.Chat.Delivery.t()} | {:error, Jido.Chat.Errors.Contract.t()}
   def normalize(client, input) do
     items = if is_list(input), do: input, else: [input]
     delivery = "discord:" <> digest({client.id, items})
@@ -194,6 +196,7 @@ defmodule Jido.Chat.Discord.Normalizer do
   end
 
   @doc "Project and validate a public message result."
+  @spec message(Jido.Chat.Client.t(), map(), String.t()) :: {:ok, map()} | {:error, [Zoi.Error.t()]}
   def message(client, p, status) do
     result =
       %{
@@ -255,6 +258,7 @@ defmodule Jido.Chat.Discord.Normalizer do
   defp bot_id(client), do: client.config[:bot_id]
 
   @doc "Read a provider field from atom or string keys."
+  @spec field(term(), String.t()) :: term()
   def field(p, key) when is_map(p) do
     case Map.fetch(p, key) do
       {:ok, value} -> value
@@ -264,11 +268,14 @@ defmodule Jido.Chat.Discord.Normalizer do
 
   def field(_, _), do: nil
   @doc "Read a provider identifier as a string."
+  @spec id(term(), String.t()) :: String.t() | nil
   def id(p, key), do: identifier(field(p, key))
   @doc "Convert a provider identifier to a string."
+  @spec identifier(term()) :: String.t() | nil
   def identifier(nil), do: nil
   def identifier(value), do: to_string(value)
   @doc "Remove absent fields from a public projection."
+  @spec compact(map()) :: map()
   def compact(map), do: Map.reject(map, fn {_, value} -> is_nil(value) end)
   defp time(%DateTime{} = value), do: DateTime.to_iso8601(value)
   defp time(value) when is_binary(value), do: value

@@ -53,6 +53,7 @@ defmodule Jido.Chat.Slack.Webhook do
   def decode(_, _), do: {:error, :invalid_body}
 
   @doc "Builds an optional plain HTTP response value for an interaction."
+  @spec response(term(), keyword()) :: map() | nil
   def response(result, opts \\ []), do: InteractionResponse.webhook_response(result, opts)
 
   defp decode_json(body) do

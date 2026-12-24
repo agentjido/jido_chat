@@ -26,9 +26,11 @@ defmodule Jido.Chat.Card do
   defstruct Jido.Joi.struct_fields(@schema)
 
   @doc "Returns the schema for cards."
+  @spec schema() :: Jido.Joi.schema()
   def schema, do: @schema
 
   @doc false
+  @spec signal_fields() :: %{String.t() => Jido.Joi.schema()}
   def signal_fields do
     @fields
     |> Map.put(:markdown, Jido.Joi.map() |> Jido.Joi.nullable() |> Jido.Joi.optional())
@@ -271,6 +273,7 @@ defmodule Jido.Chat.Card do
   @spec bar_chart(list(), keyword() | map()) :: component()
   def bar_chart(data, opts \\ []), do: chart(:bar_chart, data, opts)
 
+  @doc "Builds a bar chart component from category labels and named series."
   @spec bar_chart([String.t()], list(), keyword() | map()) :: component()
   def bar_chart(categories, series, opts), do: chart(:bar_chart, categories, series, opts)
 
@@ -278,6 +281,7 @@ defmodule Jido.Chat.Card do
   @spec area_chart(list(), keyword() | map()) :: component()
   def area_chart(data, opts \\ []), do: chart(:area_chart, data, opts)
 
+  @doc "Builds a area chart component from category labels and named series."
   @spec area_chart([String.t()], list(), keyword() | map()) :: component()
   def area_chart(categories, series, opts), do: chart(:area_chart, categories, series, opts)
 
@@ -285,6 +289,7 @@ defmodule Jido.Chat.Card do
   @spec line_chart(list(), keyword() | map()) :: component()
   def line_chart(data, opts \\ []), do: chart(:line_chart, data, opts)
 
+  @doc "Builds a line chart component from category labels and named series."
   @spec line_chart([String.t()], list(), keyword() | map()) :: component()
   def line_chart(categories, series, opts), do: chart(:line_chart, categories, series, opts)
 

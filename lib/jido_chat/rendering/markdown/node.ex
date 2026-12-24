@@ -67,6 +67,7 @@ defmodule Jido.Chat.Markdown.Node do
   defstruct Jido.Joi.struct_fields(@schema)
 
   @doc "Returns the schema for a Markdown node."
+  @spec schema() :: Jido.Joi.schema()
   def schema, do: @schema
 
   @doc "Creates a canonical Markdown node."

@@ -8,6 +8,8 @@ defmodule Jido.Chat.Discord.GatewayWorker do
   @events ~w(MESSAGE_CREATE MESSAGE_UPDATE MESSAGE_DELETE MESSAGE_REACTION_ADD MESSAGE_REACTION_REMOVE INTERACTION_CREATE THREAD_CREATE)
 
   @doc "Start the linked receive worker for a host Sensor."
+  @spec start_link(term()) ::
+          GenServer.on_start() | {:error, :missing_token} | {:error, {:not_attempted, {:missing_dependency, atom()}}}
   def start_link({%Jido.Chat.Client{credentials: %{token: token}, transport: transport}, _, opts} = args)
       when is_binary(token) and token != "" do
     with :ok <- check_dependency(Keyword.get(opts, :gateway, Gateway)),

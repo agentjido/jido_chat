@@ -4,6 +4,7 @@ defmodule Jido.Chat.Signal do
   alias Jido.Chat.Signal.Adapter
 
   @doc "Returns the canonical Signal adapter module."
+  @spec adapter() :: module()
   def adapter, do: Adapter
 
   @doc "Returns the incoming facts normalized by Signal."

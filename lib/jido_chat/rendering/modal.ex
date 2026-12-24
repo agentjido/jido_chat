@@ -27,9 +27,11 @@ defmodule Jido.Chat.Modal do
   defstruct Jido.Joi.struct_fields(@schema)
 
   @doc "Returns the schema for modals."
+  @spec schema() :: Jido.Joi.schema()
   def schema, do: @schema
 
   @doc false
+  @spec signal_fields() :: %{String.t() => Jido.Joi.schema()}
   def signal_fields do
     @fields
     |> Map.put(:elements, Jido.Joi.array(Jido.Joi.map()) |> Jido.Joi.default([]))

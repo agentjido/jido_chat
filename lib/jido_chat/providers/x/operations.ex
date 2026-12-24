@@ -5,6 +5,7 @@ defmodule Jido.Chat.X.Operations do
   alias Jido.Chat.X.Adapter
 
   @doc false
+  @spec invoke(atom(), Client.t(), Jido.Signal.t(), keyword()) :: {:ok, map()} | {:error, term()}
   def invoke(operation, %Client{adapter: Adapter} = client, signal, opts) do
     call(operation, client, signal.data, Keyword.merge(client.config, opts))
   end

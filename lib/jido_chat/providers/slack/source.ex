@@ -41,6 +41,7 @@ defmodule Jido.Chat.Slack.Source do
   end
 
   @doc false
+  @spec ingest(Jido.Chat.Client.t(), GenServer.server(), term(), keyword()) :: :ok | {:error, term()}
   def ingest(client, sensor, payload, _options) do
     with {:ok, delivery} <- client.adapter.normalize(client, payload, []),
          :ok <- Jido.Chat.Sensor.push(sensor, delivery.signals) do

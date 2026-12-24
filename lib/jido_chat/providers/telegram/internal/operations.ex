@@ -14,6 +14,7 @@ defmodule Jido.Chat.Telegram.Operations do
   }
 
   @doc false
+  @spec invoke(atom(), Client.t(), Jido.Signal.t(), keyword()) :: {:ok, term()} | {:error, term()}
   def invoke(operation, %Client{adapter: Adapter, credentials: %{token: token}} = client, signal, opts)
       when is_binary(token) and token != "" do
     options = Keyword.merge(client.config, opts)
@@ -54,6 +55,7 @@ defmodule Jido.Chat.Telegram.Operations do
   defp check_transport(_transport), do: :ok
 
   @doc false
+  @spec classify(Jido.Chat.Telegram.Transport.api_result()) :: Jido.Chat.Telegram.Transport.api_result()
   def classify({:error, %{__struct__: ExGram.Error, code: :response_status_not_match, message: body}} = error)
       when is_binary(body) do
     case Jason.decode(body) do

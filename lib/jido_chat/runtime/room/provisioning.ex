@@ -6,6 +6,14 @@ defmodule Jido.Chat.Runtime.Room.Provisioning do
   alias Jido.Chat.Runtime.Supervisor
 
   @doc false
+  @spec provision(module(), String.t(), map()) ::
+          {:ok,
+           %{
+             room: Record.t(),
+             declaration: Declaration.t(),
+             activation: {:ok, map()} | {:error, term()} | :not_started
+           }}
+          | {:error, term()}
   def provision(runtime, definition_key, attrs) do
     with {:ok, definition} <- runtime.room_definition(definition_key),
          :ok <- Plugin.validate_durable_definition(definition, runtime),
@@ -18,6 +26,7 @@ defmodule Jido.Chat.Runtime.Room.Provisioning do
   end
 
   @doc false
+  @spec deprovision(module(), String.t()) :: :ok | {:error, term()}
   def deprovision(runtime, room_id) do
     with {:ok, %Declaration{} = declaration} <- required_declaration(runtime, room_id),
          {:ok, stopped} <- stop(runtime, declaration),

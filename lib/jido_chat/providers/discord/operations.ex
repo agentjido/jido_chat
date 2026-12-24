@@ -7,6 +7,8 @@ defmodule Jido.Chat.Discord.Operations do
   import Normalizer, only: [field: 2, id: 2, compact: 1]
 
   @doc "Execute an admitted Chat operation with explicit private client options."
+  @spec invoke(atom(), Jido.Chat.Client.t(), Jido.Signal.t(), keyword()) ::
+          {:ok, term()} | {:error, term()} | :error
   def invoke(operation, %Jido.Chat.Client{adapter: Adapter, credentials: %{token: token}} = client, signal, opts)
       when is_binary(token) and token != "" do
     if signal.data["format"] == "html" do

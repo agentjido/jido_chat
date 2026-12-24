@@ -1,16 +1,21 @@
 defmodule Jido.Chat.Signal.Schemas do
   @moduledoc false
   @doc false
+  @spec id() :: Jido.Joi.schema()
   def id, do: Jido.Joi.string() |> Jido.Joi.min(1)
   @doc false
+  @spec optional_id() :: Jido.Joi.schema()
   def optional_id, do: id() |> Jido.Joi.nullable() |> Jido.Joi.optional()
   @doc false
+  @spec object(map()) :: Jido.Joi.schema()
   def object(fields), do: Jido.Joi.map(fields, unrecognized_keys: :error)
 
   @doc false
+  @spec modal() :: Jido.Joi.schema()
   def modal, do: rendering_schema(Jido.Chat.Modal, "modal")
 
   @doc false
+  @spec card() :: Jido.Joi.schema()
   def card, do: rendering_schema(Jido.Chat.Card, "card")
 
   defp rendering_schema(module, marker) do
@@ -21,6 +26,7 @@ defmodule Jido.Chat.Signal.Schemas do
   end
 
   @doc false
+  @spec valid_rendering(map(), module(), String.t(), keyword()) :: :ok | {:error, String.t()}
   def valid_rendering(value, module, marker, _opts) do
     with :ok <- valid_rendering_marker(value, marker) do
       value
@@ -41,11 +47,13 @@ defmodule Jido.Chat.Signal.Schemas do
   end
 
   @doc false
+  @spec reference() :: Jido.Joi.schema()
   def reference do
     object(%{"id" => id(), "client_id" => id(), "kind" => Jido.Joi.enum(["file", "media", "url"])})
   end
 
   @doc false
+  @spec file_source() :: Jido.Joi.schema()
   def file_source do
     Jido.Joi.union([
       reference(),
@@ -58,6 +66,7 @@ defmodule Jido.Chat.Signal.Schemas do
   end
 
   @doc false
+  @spec valid_base64(String.t(), keyword()) :: :ok | {:error, String.t()}
   def valid_base64(value, _opts) do
     case Base.decode64(value) do
       {:ok, bytes} when byte_size(bytes) > 0 -> :ok
@@ -66,6 +75,7 @@ defmodule Jido.Chat.Signal.Schemas do
   end
 
   @doc false
+  @spec keyboard() :: Jido.Joi.schema()
   def keyboard do
     button =
       Jido.Joi.union([
@@ -80,16 +90,19 @@ defmodule Jido.Chat.Signal.Schemas do
   end
 
   @doc false
+  @spec callback_value(String.t(), keyword()) :: :ok | {:error, String.t()}
   def callback_value(value, _opts) do
     if byte_size(value) <= 64, do: :ok, else: {:error, "button value exceeds 64 bytes"}
   end
 
   @doc false
+  @spec keyboard_size(%{required(String.t()) => [list()]}, keyword()) :: :ok | {:error, String.t()}
   def keyboard_size(%{"rows" => rows}, _opts) do
     if Enum.sum(Enum.map(rows, &length/1)) <= 100, do: :ok, else: {:error, "keyboard exceeds 100 buttons"}
   end
 
   @doc false
+  @spec actor() :: Jido.Joi.schema()
   def actor do
     object(%{
       "id" => id(),
@@ -101,6 +114,7 @@ defmodule Jido.Chat.Signal.Schemas do
   end
 
   @doc false
+  @spec media() :: Jido.Joi.schema()
   def media do
     object(%{
       "kind" => Jido.Joi.enum(["image", "audio", "video", "file"]),
@@ -116,6 +130,7 @@ defmodule Jido.Chat.Signal.Schemas do
   end
 
   @doc false
+  @spec completion(String.t(), Jido.Joi.schema()) :: Jido.Joi.schema()
   def completion(operation, result) do
     object(%{
       "client_id" => id(),
@@ -126,6 +141,21 @@ defmodule Jido.Chat.Signal.Schemas do
   end
 
   @doc false
+  @spec result(
+          :message
+          | :acknowledgement
+          | :conversation
+          | :thread
+          | :created_thread
+          | :user
+          | :subject
+          | :participants
+          | :resource
+          | :modal
+          | :options
+          | :message_page
+          | :thread_page
+        ) :: Jido.Joi.schema()
   def result(:message) do
     object(%{
       "id" => id(),
@@ -223,6 +253,7 @@ defmodule Jido.Chat.Signal.Schemas do
   def result(:thread_page), do: page("threads", result(:thread))
 
   @doc false
+  @spec download_base64(String.t(), keyword()) :: :ok | {:error, String.t()}
   def download_base64(value, _opts) do
     case Base.decode64(value) do
       {:ok, _bytes} -> :ok

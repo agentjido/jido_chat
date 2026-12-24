@@ -7,9 +7,11 @@ defmodule Jido.Chat.Runtime.Bridge.Bindings do
   alias Jido.Chat.Runtime.Storage.Bindings, as: BindingStorage
   alias Jido.Chat.Runtime.Supervisor
 
+  @typep activation :: {:ok, map()} | {:error, term()} | :not_started
   @page_size 1_000
 
   @doc false
+  @spec create(module(), map()) :: {:ok, %{binding: Binding.t(), activation: activation()}} | {:error, term()}
   def create(runtime, attrs) when is_map(attrs) do
     with {:ok, binding} <- Binding.new(attrs),
          {:ok, %_{} = _declaration} <- required_connection(runtime, binding.account_id),
@@ -22,24 +24,29 @@ defmodule Jido.Chat.Runtime.Bridge.Bindings do
   def create(_runtime, _attrs), do: {:error, :invalid_bridge_binding}
 
   @doc false
+  @spec get(module(), String.t(), String.t()) :: {:ok, Binding.t() | nil} | {:error, term()}
   def get(runtime, account_id, external_room_id) do
     with {:ok, storage} <- storage(runtime),
          do: call(storage, :get_binding, [account_id, external_room_id])
   end
 
   @doc false
+  @spec list(module(), String.t(), keyword()) :: {:ok, [Binding.t()]} | {:error, term()}
   def list(runtime, account_id, opts \\ []) do
     with {:ok, storage} <- storage(runtime),
          do: call(storage, :list_bindings, [account_id, opts])
   end
 
   @doc false
+  @spec list_all(module(), String.t(), keyword()) :: {:ok, [Binding.t()]} | {:error, term()}
   def list_all(runtime, account_id, opts \\ []) do
     with {:ok, storage} <- storage(runtime),
          do: collect(storage, account_id, opts, nil, [])
   end
 
   @doc false
+  @spec update(module(), String.t(), String.t(), non_neg_integer(), map()) ::
+          {:ok, %{binding: Binding.t(), activation: activation()}} | {:error, term()}
   def update(runtime, account_id, external_room_id, expected_revision, attrs) do
     with {:ok, storage} <- storage(runtime),
          {:ok, %Binding{} = current} <- required(storage, account_id, external_room_id),
@@ -54,6 +61,8 @@ defmodule Jido.Chat.Runtime.Bridge.Bindings do
   end
 
   @doc false
+  @spec disable(module(), String.t(), String.t()) ::
+          {:ok, %{binding: Binding.t(), activation: activation()}} | {:error, term()}
   def disable(runtime, account_id, external_room_id) do
     with {:ok, storage} <- storage(runtime),
          {:ok, %Binding{} = current} <- required(storage, account_id, external_room_id),

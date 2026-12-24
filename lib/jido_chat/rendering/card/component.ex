@@ -77,6 +77,7 @@ defmodule Jido.Chat.Card.Component do
   defstruct Jido.Joi.struct_fields(@schema)
 
   @doc "Returns the schema for a card component."
+  @spec schema() :: Jido.Joi.schema()
   def schema, do: @schema
 
   @doc "Creates a canonical card component."
@@ -195,6 +196,7 @@ defmodule Jido.Chat.Card.Component do
   end
 
   @doc false
+  @spec validate(Jido.Joi.schema(), t()) :: :ok | {:error, String.t()}
   def validate(_schema, %__MODULE__{} = component) do
     cond do
       component.page_size != nil and component.page_size < 1 ->

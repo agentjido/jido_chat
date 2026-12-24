@@ -22,6 +22,8 @@ defmodule Jido.Chat.Discord.Interaction do
         }
 
   @doc false
+  @spec capture(Jido.Chat.Client.t(), map(), term()) ::
+          :ok | {:error, :interaction_rejected}
   def capture(_client, _event, nil), do: :ok
 
   def capture(client, event, {module, function, args}) when is_atom(module) and is_atom(function) and is_list(args) do
@@ -55,6 +57,8 @@ defmodule Jido.Chat.Discord.Interaction do
   def capture(_, _, _), do: {:error, :interaction_rejected}
 
   @doc false
+  @spec token(Jido.Chat.Client.t(), map(), term()) ::
+          {:ok, String.t()} | {:error, {:not_attempted, :invalid_interaction}}
   def token(client, data, %__MODULE__{received_at: received_at} = private) when is_integer(received_at) do
     elapsed = System.monotonic_time(:millisecond) - private.received_at
 

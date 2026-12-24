@@ -5,7 +5,11 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   alias Jido.Chat.Runtime.Storage
   alias Jido.Chat.Runtime.Storage.{Commit, History, Memberships, Reactions, RoomDeclarations, Rooms}
 
+  @typep member :: String.t() | Jido.Agent.Address.t() | map()
+
   @doc false
+  @spec provision(module(), String.t(), Record.t() | map()) ::
+          {:ok, %{room: Record.t(), declaration: Declaration.t()}} | {:ok, [term()]} | {:error, term()}
   def provision(runtime, definition_key, attrs) do
     with {:ok, _definition} <- runtime.room_definition(definition_key),
          {:ok, storage} <- storage(runtime, [Rooms, RoomDeclarations, Commit]),
@@ -19,18 +23,21 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   end
 
   @doc false
+  @spec list_declarations(module()) :: {:ok, [Declaration.t()]} | {:error, term()}
   def list_declarations(runtime) do
     with {:ok, storage} <- storage(runtime, [RoomDeclarations]),
          do: call(storage, :list_room_declarations, [])
   end
 
   @doc false
+  @spec get_declaration(module(), String.t()) :: {:ok, Declaration.t() | nil} | {:error, term()}
   def get_declaration(runtime, room_id) do
     with {:ok, storage} <- storage(runtime, [RoomDeclarations]),
          do: call(storage, :get_room_declaration, [room_id])
   end
 
   @doc false
+  @spec set_desired(module(), String.t(), Declaration.desired()) :: {:ok, Declaration.t()} | {:error, term()}
   def set_desired(runtime, room_id, desired) do
     with {:ok, storage} <- storage(runtime, [RoomDeclarations]),
          {:ok, %Declaration{} = current} <- required_declaration(storage, room_id),
@@ -39,6 +46,7 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   end
 
   @doc false
+  @spec delete_declaration(module(), String.t(), pos_integer()) :: :ok | {:error, term()}
   def delete_declaration(runtime, room_id, expected_revision) do
     with {:ok, storage} <- storage(runtime, [RoomDeclarations]),
          {:ok, :ok} <- call(storage, :delete_room_declaration, [room_id, expected_revision]),
@@ -46,6 +54,8 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   end
 
   @doc false
+  @spec active_members(module(), String.t(), pos_integer()) ::
+          {:ok, [String.t() | Jido.Agent.Address.t()]} | {:error, term()}
   def active_members(runtime, room_id, limit) do
     with {:ok, storage} <- storage(runtime, [Memberships]),
          {:ok, values} <- collect_members(storage, room_id, limit, nil, []) do
@@ -54,6 +64,7 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   end
 
   @doc false
+  @spec active_member?(module(), String.t(), member()) :: {:ok, boolean()} | {:error, term()}
   def active_member?(runtime, room_id, member) do
     case get_membership(runtime, room_id, member) do
       {:ok, %Membership{status: :active}} -> {:ok, true}
@@ -64,18 +75,21 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   end
 
   @doc false
+  @spec active_member_count(module(), String.t(), pos_integer()) :: {:ok, non_neg_integer()} | {:error, term()}
   def active_member_count(runtime, room_id, stop_after) when is_integer(stop_after) and stop_after > 0 do
     with {:ok, storage} <- storage(runtime, [Memberships]),
          do: collect_member_count(storage, room_id, stop_after, nil, 0)
   end
 
   @doc false
+  @spec list_memberships(module(), String.t(), keyword()) :: {:ok, [Membership.t()]} | {:error, term()}
   def list_memberships(runtime, room_id, opts) do
     with {:ok, storage} <- storage(runtime, [Memberships]),
          do: call(storage, :list_memberships, [room_id, opts])
   end
 
   @doc false
+  @spec get_membership(module(), String.t(), member()) :: {:ok, Membership.t() | nil} | {:error, term()}
   def get_membership(runtime, room_id, member) do
     with {:ok, key} <- member_key(member),
          {:ok, storage} <- storage(runtime, [Memberships]),
@@ -83,6 +97,7 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   end
 
   @doc false
+  @spec join(module(), String.t(), member(), member() | nil) :: {:ok, Membership.t()} | {:error, term()}
   def join(runtime, room_id, member, issuer) do
     with {:ok, storage} <- storage(runtime, [Memberships]),
          {:ok, candidate} <- Membership.new(%{room_id: room_id, member: member, issuer: issuer}),
@@ -96,6 +111,7 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   end
 
   @doc false
+  @spec leave(module(), String.t(), member(), member() | nil) :: {:ok, Membership.t() | nil} | {:error, term()}
   def leave(runtime, room_id, member, issuer) do
     with {:ok, storage} <- storage(runtime, [Memberships]),
          {:ok, key} <- member_key(member),
@@ -109,6 +125,7 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   end
 
   @doc false
+  @spec store_message(module(), String.t(), Jido.Signal.t()) :: {:ok, HistoryRecord.t()} | {:error, term()}
   def store_message(runtime, room_id, %Jido.Signal{} = signal) do
     with {:ok, storage} <- storage(runtime, [History]),
          {:ok, current} <- call(storage, :get_history, [room_id, signal.id]) do
@@ -123,18 +140,22 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   end
 
   @doc false
+  @spec get_message(module(), String.t(), String.t()) :: {:ok, HistoryRecord.t() | nil} | {:error, term()}
   def get_message(runtime, room_id, message_id) do
     with {:ok, storage} <- storage(runtime, [History]),
          do: call(storage, :get_history, [room_id, message_id])
   end
 
   @doc false
+  @spec list_history(module(), String.t(), keyword()) :: {:ok, [HistoryRecord.t()]} | {:error, term()}
   def list_history(runtime, room_id, opts) do
     with {:ok, storage} <- storage(runtime, [History]),
          do: call(storage, :list_history, [room_id, opts])
   end
 
   @doc false
+  @spec change_reaction(module(), String.t(), String.t(), String.t(), member(), Reaction.status()) ::
+          {:ok, %{reaction: Reaction.t(), message: HistoryRecord.t(), changed: boolean()}} | {:error, term()}
   def change_reaction(runtime, room_id, message_id, reaction, actor, status)
       when status in [:active, :removed] do
     with {:ok, storage} <- storage(runtime, [History, Reactions]),
@@ -163,6 +184,8 @@ defmodule Jido.Chat.Runtime.Room.Durable do
     do: {:error, :invalid_reaction}
 
   @doc false
+  @spec get_reaction(module(), String.t(), String.t(), String.t(), member()) ::
+          {:ok, Reaction.t() | nil} | {:error, term()}
   def get_reaction(runtime, room_id, message_id, reaction, actor) do
     with {:ok, storage} <- storage(runtime, [Reactions]),
          {:ok, {_room_id, _message_id, _reaction, actor_key}} <-
@@ -171,6 +194,7 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   end
 
   @doc false
+  @spec list_reactions(module(), String.t(), keyword()) :: {:ok, [Reaction.t()]} | {:error, term()}
   def list_reactions(runtime, room_id, opts) when is_list(opts) do
     with {:ok, storage} <- storage(runtime, [Reactions]),
          true <- Keyword.keyword?(opts) do
@@ -183,6 +207,14 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   def list_reactions(_runtime, _room_id, _opts), do: {:error, :invalid_options}
 
   @doc false
+  @spec hydrate(module(), String.t(), pos_integer(), pos_integer()) ::
+          {:ok,
+           %{
+             members: [String.t() | Jido.Agent.Address.t()],
+             messages: [Jido.Signal.t()],
+             sequence: non_neg_integer()
+           }}
+          | {:error, term()}
   def hydrate(runtime, room_id, member_limit, history_limit) do
     with {:ok, members} <- active_members(runtime, room_id, member_limit),
          {:ok, storage} <- storage(runtime, [History]),
@@ -193,6 +225,7 @@ defmodule Jido.Chat.Runtime.Room.Durable do
   end
 
   @doc false
+  @spec durable?(term()) :: boolean()
   def durable?(runtime),
     do: is_atom(runtime) and runtime not in [nil, true, false] and function_exported?(runtime, :storage, 0)
 

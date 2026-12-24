@@ -128,6 +128,7 @@ defmodule Jido.Chat.Runtime.Room.Record do
   def from_map(map) when is_map(map), do: new(map)
 
   @doc false
+  @spec valid_id(term(), keyword()) :: :ok | {:error, String.t()}
   def valid_id(value, _opts) do
     if is_binary(value) and byte_size(value) in 1..@max_id_bytes,
       do: :ok,
@@ -135,6 +136,7 @@ defmodule Jido.Chat.Runtime.Room.Record do
   end
 
   @doc false
+  @spec valid_record(t(), keyword()) :: :ok | {:error, String.t()}
   def valid_record(%__MODULE__{} = record, _opts) do
     cond do
       not utc?(record.inserted_at) or not utc?(record.updated_at) ->

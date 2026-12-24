@@ -4,6 +4,7 @@ defmodule Jido.Chat.Runtime.Data do
   @max_depth 16
 
   @doc false
+  @spec portable_map(term(), reason) :: {:ok, map()} | {:error, reason} when reason: term()
   def portable_map(value, error) when is_map(value) and not is_struct(value) do
     case portable(value, 0) do
       {:ok, normalized} when is_map(normalized) -> {:ok, normalized}
@@ -14,6 +15,7 @@ defmodule Jido.Chat.Runtime.Data do
   def portable_map(_value, error), do: {:error, error}
 
   @doc false
+  @spec datetime(term()) :: {:ok, DateTime.t()} | {:error, :invalid_datetime}
   def datetime(%DateTime{} = value), do: {:ok, value}
 
   def datetime(value) when is_binary(value) do
@@ -26,10 +28,12 @@ defmodule Jido.Chat.Runtime.Data do
   def datetime(_value), do: {:error, :invalid_datetime}
 
   @doc false
+  @spec utc?(term()) :: boolean()
   def utc?(%DateTime{utc_offset: 0, std_offset: 0}), do: true
   def utc?(_value), do: false
 
   @doc false
+  @spec valid_id?(term(), pos_integer()) :: boolean()
   def valid_id?(value, max_bytes \\ 256),
     do: is_binary(value) and byte_size(value) in 1..max_bytes
 

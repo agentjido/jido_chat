@@ -7,6 +7,9 @@ defmodule Jido.Chat.Runtime.Connection.Provisioning do
   alias Jido.Chat.Runtime.Supervisor
 
   @doc false
+  @spec provision(module(), String.t(), map()) ::
+          {:ok, %{declaration: Declaration.t(), activation: {:ok, map()} | {:error, term()} | :not_started}}
+          | {:error, term()}
   def provision(runtime, definition_key, attrs) when is_map(attrs) do
     with {:ok, definition} <- runtime.connection_definition(definition_key),
          :ok <- Connection.validate_definition(definition),
@@ -24,6 +27,9 @@ defmodule Jido.Chat.Runtime.Connection.Provisioning do
   def provision(_runtime, _definition_key, _attrs), do: {:error, :invalid_connection_declaration}
 
   @doc false
+  @spec update(module(), String.t(), non_neg_integer(), map()) ::
+          {:ok, %{declaration: Declaration.t(), activation: {:ok, map()} | {:error, term()} | :not_started}}
+          | {:error, term()}
   def update(runtime, account_id, expected_revision, attrs) do
     with {:ok, declaration} <- Durable.update(runtime, account_id, expected_revision, attrs) do
       {:ok, %{declaration: declaration, activation: activate(runtime, account_id)}}
@@ -31,6 +37,7 @@ defmodule Jido.Chat.Runtime.Connection.Provisioning do
   end
 
   @doc false
+  @spec deprovision(module(), String.t()) :: :ok | {:error, term()}
   def deprovision(runtime, account_id) do
     with {:ok, %Declaration{}} <- required(runtime, account_id),
          {:ok, stopped} <- Durable.set_desired(runtime, account_id, :stopped),

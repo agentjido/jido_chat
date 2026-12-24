@@ -2,21 +2,25 @@ defmodule Jido.Chat.Runtime.Signal.Room do
   @moduledoc false
 
   @doc false
+  @spec member_schema() :: Jido.Joi.schema()
   def member_schema, do: Jido.Joi.union([Jido.Agent.Address.schema(), Jido.Joi.string() |> Jido.Joi.min(1)])
 
   @doc false
+  @spec post_schema() :: Jido.Joi.schema()
   def post_schema do
     Jido.Joi.map()
     |> Jido.Joi.refine({__MODULE__, :valid_post, []})
   end
 
   @doc false
+  @spec message_schema() :: Jido.Joi.schema()
   def message_schema do
     Jido.Joi.map()
     |> Jido.Joi.refine({__MODULE__, :valid_message, []})
   end
 
   @doc false
+  @spec reaction_schema() :: Jido.Joi.schema()
   def reaction_schema do
     Jido.Joi.string()
     |> Jido.Joi.min(1)
@@ -25,6 +29,7 @@ defmodule Jido.Chat.Runtime.Signal.Room do
   end
 
   @doc false
+  @spec reaction_message_id_schema() :: Jido.Joi.schema()
   def reaction_message_id_schema do
     Jido.Joi.string()
     |> Jido.Joi.min(1)
@@ -32,16 +37,19 @@ defmodule Jido.Chat.Runtime.Signal.Room do
   end
 
   @doc false
+  @spec valid_reaction(String.t(), keyword()) :: :ok | {:error, String.t()}
   def valid_reaction(value, _opts) do
     if byte_size(value) <= 256, do: :ok, else: {:error, "reaction exceeds 256 bytes"}
   end
 
   @doc false
+  @spec valid_reaction_message_id(String.t(), keyword()) :: :ok | {:error, String.t()}
   def valid_reaction_message_id(value, _opts) do
     if byte_size(value) <= 256, do: :ok, else: {:error, "message ID exceeds 256 bytes"}
   end
 
   @doc false
+  @spec valid_post(map(), keyword()) :: :ok | {:error, String.t()}
   def valid_post(value, _opts) do
     Jido.Chat.Post.from_map(value)
     :ok
@@ -50,6 +58,7 @@ defmodule Jido.Chat.Runtime.Signal.Room do
   end
 
   @doc false
+  @spec valid_message(map(), keyword()) :: :ok | {:error, String.t()}
   def valid_message(value, _opts) do
     Jido.Chat.Message.from_map(value)
     :ok

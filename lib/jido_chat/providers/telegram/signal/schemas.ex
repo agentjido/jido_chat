@@ -2,20 +2,26 @@ defmodule Jido.Chat.Telegram.Signal.Schemas do
   @moduledoc false
 
   @doc false
+  @spec id() :: Jido.Joi.schema()
   def id, do: Zoi.string() |> Zoi.min(1)
   @doc false
+  @spec object(map()) :: Jido.Joi.schema()
   def object(fields), do: Zoi.map(fields, unrecognized_keys: :error)
 
   @doc false
+  @spec request(map()) :: Jido.Joi.schema()
   def request(fields),
     do: object(Map.merge(%{"client_id" => id(), "request_id" => id()}, fields))
 
   @doc false
+  @spec reference() :: Jido.Joi.schema()
   def reference, do: Jido.Chat.Signal.Schemas.reference()
   @doc false
+  @spec source() :: Jido.Joi.schema()
   def source, do: Jido.Chat.Signal.Schemas.file_source()
 
   @doc false
+  @spec media_request(boolean()) :: Jido.Joi.schema()
   def media_request(caption? \\ true) do
     fields = %{
       "room_id" => id(),
@@ -38,9 +44,11 @@ defmodule Jido.Chat.Telegram.Signal.Schemas do
   end
 
   @doc false
+  @spec numeric_id() :: Jido.Joi.schema()
   def numeric_id, do: id() |> Zoi.refine({__MODULE__, :valid_numeric_id, []})
 
   @doc false
+  @spec valid_numeric_id(String.t(), keyword()) :: :ok | {:error, String.t()}
   def valid_numeric_id(value, _opts) do
     case Integer.parse(value) do
       {_, ""} -> :ok
@@ -49,14 +57,17 @@ defmodule Jido.Chat.Telegram.Signal.Schemas do
   end
 
   @doc false
+  @spec media_result() :: Jido.Joi.schema()
   def media_result,
     do: object(%{"id" => id(), "room_id" => id(), "resource_ref" => reference()})
 
   @doc false
+  @spec poll_result() :: Jido.Joi.schema()
   def poll_result,
     do: object(%{"id" => id(), "room_id" => id(), "poll_id" => id()})
 
   @doc false
+  @spec file_result() :: Jido.Joi.schema()
   def file_result do
     object(%{
       "resource_ref" => reference(),
@@ -66,6 +77,7 @@ defmodule Jido.Chat.Telegram.Signal.Schemas do
   end
 
   @doc false
+  @spec file_path(String.t(), keyword()) :: :ok | {:error, String.t()}
   def file_path(path, _opts) do
     if Regex.match?(~r/^[a-zA-Z0-9_\/.\-]+$/, path) and not Enum.any?(String.split(path, "/"), &(&1 in ["", ".", ".."])),
       do: :ok,
@@ -73,6 +85,7 @@ defmodule Jido.Chat.Telegram.Signal.Schemas do
   end
 
   @doc false
+  @spec webhook_result() :: Jido.Joi.schema()
   def webhook_result do
     object(%{
       "url" => Zoi.string(),
@@ -82,6 +95,7 @@ defmodule Jido.Chat.Telegram.Signal.Schemas do
   end
 
   @doc false
+  @spec user_result() :: Jido.Joi.schema()
   def user_result do
     object(%{
       "id" => id(),
@@ -92,11 +106,14 @@ defmodule Jido.Chat.Telegram.Signal.Schemas do
   end
 
   @doc false
+  @spec callback_result() :: Jido.Joi.schema()
   def callback_result, do: object(%{"answered" => Zoi.boolean(), "interaction_id" => id()})
   @doc false
+  @spec draft_result() :: Jido.Joi.schema()
   def draft_result, do: object(%{"acknowledged" => Zoi.boolean(), "draft_id" => Zoi.integer() |> Zoi.min(1)})
 
   @doc false
+  @spec updates_result() :: Jido.Joi.schema()
   def updates_result do
     object(%{
       "delivery_id" => id(),

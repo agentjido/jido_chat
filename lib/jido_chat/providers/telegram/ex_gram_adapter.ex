@@ -13,6 +13,7 @@ defmodule Jido.Chat.Telegram.ExGramAdapter do
   @req_options [:base_url, :json, :form_multipart, :connect_options, :pool_timeout, :receive_timeout, :finch]
 
   @doc "Run an ExGram request with Req."
+  @spec request(:post | :get, String.t(), map() | list(), keyword() | map()) :: {:ok, term()} | {:error, term()}
   def request(verb, path, body, opts \\ []) do
     with :ok <- Dependencies.telegram() do
       request_with_dependencies(verb, path, body, normalize_opts(opts))

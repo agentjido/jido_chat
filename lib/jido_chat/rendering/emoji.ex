@@ -16,6 +16,7 @@ defmodule Jido.Chat.Emoji do
     hourglass: "⏳"
   }
 
+  @typedoc "Emoji names mapped to their rendered values."
   @type registry :: %{optional(atom()) => String.t()}
 
   @doc "Returns the built-in emoji registry."

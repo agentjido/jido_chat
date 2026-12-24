@@ -87,6 +87,7 @@ defmodule Jido.Chat.Operations.Definitions do
             end)
 
   @doc false
+  @spec definitions() :: [Operation.t()]
   def definitions do
     for {request, capability, action, completed, failed, result_schema} <- @requests do
       %Operation{
@@ -100,17 +101,21 @@ defmodule Jido.Chat.Operations.Definitions do
     end
   end
 
+  @spec for_client(Jido.Chat.Client.t()) :: [Operation.t()]
   def for_client(%Jido.Chat.Client{adapter: adapter}) do
     (definitions() ++ for_adapter(adapter))
     |> Enum.sort_by(&Operation.pair/1)
   end
 
+  @spec for_adapter(module()) :: [Operation.t()]
   def for_adapter(adapter) do
     if function_exported?(adapter, :operation_definitions, 0), do: adapter.operation_definitions(), else: []
   end
 
   @doc false
+  @spec lookup(String.t()) :: {module(), atom(), [String.t()], atom(), Jido.Joi.schema()} | nil
   def lookup(type), do: Map.get(@operations, type)
   @doc false
+  @spec all() :: %{String.t() => {module(), atom(), [String.t()], atom(), Jido.Joi.schema()}}
   def all, do: @operations
 end

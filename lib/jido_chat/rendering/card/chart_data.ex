@@ -24,6 +24,7 @@ defmodule Jido.Chat.Card.ChartData do
   defstruct Jido.Joi.struct_fields(@schema)
 
   @doc "Returns the schema for chart data."
+  @spec schema() :: Jido.Joi.schema()
   def schema, do: @schema
 
   @doc "Creates a chart data point."

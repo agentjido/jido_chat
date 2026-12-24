@@ -81,6 +81,7 @@ defmodule Jido.Chat.Runtime.Connection do
   end
 
   @doc false
+  @spec same_configuration?(Jido.Agent.t(), Jido.Agent.t()) :: boolean()
   def same_configuration?(expected, actual) do
     Room.same_definition?(expected, actual) and
       configuration_marker(expected) == configuration_marker(actual)

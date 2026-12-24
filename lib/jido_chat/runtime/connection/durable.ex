@@ -6,6 +6,7 @@ defmodule Jido.Chat.Runtime.Connection.Durable do
   alias Jido.Chat.Runtime.Storage.Connections
 
   @doc false
+  @spec create(module(), String.t(), map()) :: {:ok, Declaration.t()} | {:error, term()}
   def create(runtime, definition_key, attrs) when is_map(attrs) do
     with {:ok, _definition} <- runtime.connection_definition(definition_key),
          {:ok, storage} <- storage(runtime),
@@ -17,18 +18,21 @@ defmodule Jido.Chat.Runtime.Connection.Durable do
   def create(_runtime, _definition_key, _attrs), do: {:error, :invalid_connection_declaration}
 
   @doc false
+  @spec get(module(), String.t()) :: {:ok, Declaration.t() | nil} | {:error, term()}
   def get(runtime, account_id) do
     with {:ok, storage} <- storage(runtime),
          do: call(storage, :get_connection, [account_id])
   end
 
   @doc false
+  @spec list(module()) :: {:ok, [Declaration.t()]} | {:error, term()}
   def list(runtime) do
     with {:ok, storage} <- storage(runtime),
          do: call(storage, :list_connections, [])
   end
 
   @doc false
+  @spec update(module(), String.t(), non_neg_integer(), map()) :: {:ok, Declaration.t()} | {:error, term()}
   def update(runtime, account_id, expected_revision, attrs) do
     with {:ok, storage} <- storage(runtime),
          {:ok, %Declaration{} = current} <- required(storage, account_id),
@@ -42,6 +46,7 @@ defmodule Jido.Chat.Runtime.Connection.Durable do
   end
 
   @doc false
+  @spec set_desired(module(), String.t(), Declaration.desired()) :: {:ok, Declaration.t()} | {:error, term()}
   def set_desired(runtime, account_id, desired) do
     with {:ok, storage} <- storage(runtime),
          {:ok, %Declaration{} = current} <- required(storage, account_id),

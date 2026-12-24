@@ -51,6 +51,7 @@ defmodule Jido.Chat.Runtime.Room do
   end
 
   @doc false
+  @spec stop_matching_agent(atom(), Jido.Agent.Address.t(), pid(), Jido.Agent.t()) :: :ok | {:error, term()}
   def stop_matching_agent(jido, ref, server, expected) do
     case Jido.AgentServer.snapshot(server) do
       %Jido.AgentServer.Snapshot{agent: actual, agent_address: ^ref} ->
@@ -118,6 +119,7 @@ defmodule Jido.Chat.Runtime.Room do
   def actor(id) when is_binary(id), do: Jido.Chat.Actor.new(%{id: id, kind: :human})
 
   @doc false
+  @spec same_definition?(Jido.Agent.t(), Jido.Agent.t()) :: boolean()
   def same_definition?(%{module: module, vsn: vsn}, %{module: module, vsn: vsn})
       when module not in [nil, true, false],
       do: true

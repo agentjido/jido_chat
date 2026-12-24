@@ -28,9 +28,12 @@ defmodule Jido.Chat.Operations.Definition do
   def run(operation, params, context), do: run(operation, params, context, &invoke_adapter/3)
 
   @doc false
+  @spec run(t(), map(), map(), (Jido.Chat.Client.t(), Jido.Signal.t(), keyword() -> term())) ::
+          {:ok, map()} | {:error, term()}
   def run(operation, params, context, invoke), do: Execution.run(operation, params, context, invoke)
 
   @doc false
+  @spec invoke_adapter(Jido.Chat.Client.t(), Jido.Signal.t(), keyword()) :: {:ok, map()} | {:error, term()}
   def invoke_adapter(client, request, opts), do: client.adapter.invoke(client, request, opts)
 
   @doc "Builds a completion Signal for the matching request."
@@ -66,6 +69,7 @@ defmodule Jido.Chat.Operations.Definition do
     do: [request, completed, failed]
 
   @doc false
+  @spec pair(t()) :: {module(), module()}
   def pair(%__MODULE__{request: request, action: action}), do: {request, action}
 
   @doc "Returns the native Signal options for a standard operation completion."
@@ -74,6 +78,7 @@ defmodule Jido.Chat.Operations.Definition do
     do: completion_options(request.type(), request.dataschema(), result_schema)
 
   @doc false
+  @spec completion_options(String.t(), String.t() | nil, Jido.Joi.schema()) :: keyword()
   def completion_options(type, dataschema, result_schema),
     do: result_options(type, dataschema, "completed", Schemas.completion(type, result_schema))
 
@@ -82,6 +87,7 @@ defmodule Jido.Chat.Operations.Definition do
   def failure_options(request), do: failure_options(request.type(), request.dataschema())
 
   @doc false
+  @spec failure_options(String.t(), String.t() | nil) :: keyword()
   def failure_options(type, dataschema) do
     schema =
       Schemas.object(%{
@@ -112,6 +118,7 @@ defmodule Jido.Chat.Operations.Definition do
   end
 
   @doc false
+  @spec define_signal(module(), keyword(), Macro.Env.t()) :: {:module, module(), binary(), term()}
   def define_signal(module, options, env) do
     Module.create(
       module,

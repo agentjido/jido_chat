@@ -51,6 +51,7 @@ defmodule Jido.Chat.Client do
   def new(_, _), do: Policy.error(:invalid_client)
 
   @doc false
+  @spec client_id(term(), keyword()) :: :ok | {:error, String.t()}
   def client_id(value, _opts) do
     Identity.client_source(value)
     :ok
@@ -59,6 +60,7 @@ defmodule Jido.Chat.Client do
   end
 
   @doc false
+  @spec keyword_config(term(), keyword()) :: :ok | {:error, String.t()}
   def keyword_config(value, _opts) do
     if is_list(value) and Keyword.keyword?(value), do: :ok, else: {:error, "expected keyword configuration"}
   end

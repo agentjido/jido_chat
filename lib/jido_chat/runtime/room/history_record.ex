@@ -26,6 +26,7 @@ defmodule Jido.Chat.Runtime.Room.HistoryRecord do
   def new(_value), do: {:error, :invalid_history_record}
 
   @doc "Builds one history record or raises."
+  @spec new!(t() | map()) :: t()
   def new!(attrs), do: unwrap!(new(attrs))
 
   defp validate(%__MODULE__{} = value) do

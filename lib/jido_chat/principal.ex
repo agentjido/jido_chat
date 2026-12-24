@@ -69,6 +69,7 @@ defmodule Jido.Chat.Principal do
   def from_map(map) when is_map(map), do: new(map)
 
   @doc false
+  @spec safe_attributes(term(), keyword()) :: :ok | {:error, String.t()}
   def safe_attributes(value, _opts) do
     if safe_value?(value, 0), do: :ok, else: {:error, "attributes must not contain credentials or private values"}
   end

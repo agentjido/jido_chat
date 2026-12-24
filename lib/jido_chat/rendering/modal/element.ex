@@ -58,6 +58,7 @@ defmodule Jido.Chat.Modal.Element do
   defstruct Jido.Joi.struct_fields(@schema)
 
   @doc "Returns the schema for modal elements."
+  @spec schema() :: Jido.Joi.schema()
   def schema, do: @schema
 
   @doc "Creates a canonical modal element."
@@ -152,6 +153,7 @@ defmodule Jido.Chat.Modal.Element do
   end
 
   @doc false
+  @spec validate(Jido.Joi.schema(), t()) :: :ok | {:error, String.t()}
   def validate(_schema, %__MODULE__{} = element) do
     cond do
       element.min_length != nil and element.min_length < 0 ->

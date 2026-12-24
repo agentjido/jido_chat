@@ -45,6 +45,7 @@ defmodule Jido.Chat.Runtime.Room.Declaration do
   def new(_value), do: {:error, :invalid_room_declaration}
 
   @doc "Builds one declaration or raises."
+  @spec new!(t() | map()) :: t()
   def new!(attrs), do: unwrap!(new(attrs))
 
   @doc "Builds the next desired-state revision."

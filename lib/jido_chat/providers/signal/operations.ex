@@ -5,6 +5,7 @@ defmodule Jido.Chat.Signal.Operations do
   alias Jido.Chat.Signal.{Adapter, AttachmentRef}
 
   @doc false
+  @spec invoke(atom(), Client.t(), Jido.Signal.t(), keyword()) :: {:ok, map()} | {:error, term()}
   def invoke(operation, %Client{adapter: Adapter} = client, request, opts) do
     call(
       operation,

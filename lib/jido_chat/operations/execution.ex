@@ -5,6 +5,8 @@ defmodule Jido.Chat.Operations.Execution do
   alias Jido.Signal.Catalog
 
   @doc false
+  @spec invoke_stream(Jido.Chat.Client.t(), Jido.Signal.t(), keyword()) ::
+          {:ok, map()} | {:error, term()}
   def invoke_stream(client, signal, opts) do
     with {:ok, chunks} <- Keyword.fetch(opts, :stream),
          true <- not is_nil(Enumerable.impl_for(chunks)) do
@@ -27,6 +29,8 @@ defmodule Jido.Chat.Operations.Execution do
   defp checked_signal(_, _, _), do: Policy.error(:invalid_request)
 
   @doc false
+  @spec run(Operation.t(), map(), map(), (Jido.Chat.Client.t(), Jido.Signal.t(), keyword() -> term())) ::
+          {:ok, map()} | {:error, term()}
   def run(operation, params, %{client: %Jido.Chat.Client{} = client} = context, call_provider) do
     opts = Map.get(context, :options, [])
 
@@ -157,6 +161,8 @@ defmodule Jido.Chat.Operations.Execution do
   defp safe_code(_), do: :provider_failure
 
   @doc false
+  @spec reply(Operation.t(), Jido.Chat.Client.t(), Jido.Signal.t(), map()) ::
+          {:ok, Jido.Signal.t()} | {:error, Jido.Chat.Error.t() | Jido.Chat.Errors.Contract.t()}
   def reply(operation, client, request, data) do
     case Operation.reply(operation, request, data, result_options(client, request)) do
       {:ok, _} = reply -> reply
@@ -165,6 +171,8 @@ defmodule Jido.Chat.Operations.Execution do
   end
 
   @doc false
+  @spec failure(Operation.t(), Jido.Chat.Client.t(), Jido.Signal.t(), atom(), String.t(), map()) ::
+          {:error, Jido.Chat.Error.t() | Jido.Chat.Errors.Contract.t()}
   def failure(operation, client, request, code, outcome, hints \\ %{}) do
     data = result_data(operation, client, request) |> Map.merge(%{"code" => Atom.to_string(code), "outcome" => outcome})
 

@@ -4,6 +4,8 @@ defmodule Jido.Chat.Slack.Normalizer do
   alias Jido.Chat.Signal
 
   @doc "Converts private Slack input to one validated public delivery."
+  @spec normalize(Jido.Chat.Client.t(), term()) ::
+          {:ok, Jido.Chat.Delivery.t()} | {:error, Jido.Chat.Errors.Contract.t()}
   def normalize(client, input) do
     items = if is_list(input), do: input, else: [input]
     delivery_id = "slack:" <> digest({client.id, items})
@@ -42,6 +44,8 @@ defmodule Jido.Chat.Slack.Normalizer do
   end
 
   @doc "Projects one Slack message into the canonical message result."
+  @spec message(Jido.Chat.Client.t(), term(), String.t() | nil, String.t()) ::
+          {:ok, map()} | {:error, [Zoi.Error.t()]} | {:error, :invalid_provider_result}
   def message(client, payload, room_id, status) when is_map(payload) do
     id = identifier(field(payload, "ts") || field(payload, "message_ts"))
 

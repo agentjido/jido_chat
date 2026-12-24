@@ -13,6 +13,8 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
 
   @behaviour Jido.Chat.Slack.SocketMode.SocketClient
 
+  @doc "Opens an asynchronous Socket Mode connection that sends frames to `owner`."
+  @spec connect(String.t(), pid(), keyword()) :: {:ok, pid()} | {:error, term()}
   def connect(url, owner, opts \\ [])
       when is_binary(url) and is_pid(owner) and is_list(opts) do
     ws_opts =
@@ -27,9 +29,13 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
     end
   end
 
+  @doc "Sends one text frame on an open socket."
+  @spec send_text(term(), String.t()) :: :ok | {:error, term()}
   def send_text(socket, payload) when is_binary(payload),
     do: cast(socket, {:send_text, payload})
 
+  @doc "Closes an open socket."
+  @spec close(term()) :: :ok | {:error, term()}
   def close(socket), do: cast(socket, :close)
 
   defp cast(socket, message) do
@@ -39,12 +45,14 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
   end
 
   @doc false
+  @spec handle_connect(term(), map()) :: {:ok, map()}
   def handle_connect(_conn, state) do
     send(state.owner, {:socket_mode, self(), :connected})
     {:ok, state}
   end
 
   @doc false
+  @spec handle_frame(term(), map()) :: {:ok, map()}
   def handle_frame({:text, payload}, state) do
     send(state.owner, {:socket_mode, self(), {:text, payload}})
     {:ok, state}
@@ -58,6 +66,7 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
   def handle_frame(_frame, state), do: {:ok, state}
 
   @doc false
+  @spec handle_cast(term(), map()) :: {:reply, {:text, String.t()}, map()} | {:close, map()} | {:ok, map()}
   def handle_cast({:send_text, payload}, state), do: {:reply, {:text, payload}, state}
 
   def handle_cast(:close, state), do: {:close, state}
@@ -65,34 +74,42 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClient do
   def handle_cast(_message, state), do: {:ok, state}
 
   @doc false
+  @spec handle_disconnect(map(), map()) :: {:ok, map()}
   def handle_disconnect(status, state) do
     send(state.owner, {:socket_mode, self(), {:disconnected, status.reason}})
     {:ok, state}
   end
 
   @doc false
+  @spec handle_ping(:ping | {:ping, binary()}, map()) :: {:reply, :pong | {:pong, binary()}, map()}
   def handle_ping(:ping, state), do: {:reply, :pong, state}
   def handle_ping({:ping, payload}, state), do: {:reply, {:pong, payload}, state}
 
   @doc false
+  @spec handle_pong(term(), term()) :: {:ok, term()}
   def handle_pong(_frame, state), do: {:ok, state}
 
   @doc false
+  @spec handle_info(term(), term()) :: {:ok, term()}
   def handle_info(message, state) do
     Logger.error("No handle_info/2 clause in #{__MODULE__} provided for #{inspect(message)}")
     {:ok, state}
   end
 
   @doc false
+  @spec terminate(term(), term()) :: :ok
   def terminate(_reason, _state), do: :ok
 
   @doc false
+  @spec code_change(term(), term(), term()) :: {:ok, term()}
   def code_change(_old_vsn, state, _extra), do: {:ok, state}
 
   @doc false
+  @spec child_spec(term()) :: Supervisor.child_spec()
   def child_spec(state), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [state]}}
 
   @doc false
+  @spec child_spec(term(), term()) :: Supervisor.child_spec()
   def child_spec(conn_info, state), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [conn_info, state]}}
 
   defp normalize_headers(nil), do: []

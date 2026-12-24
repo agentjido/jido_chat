@@ -128,6 +128,7 @@ defmodule Jido.Chat.Content do
   def from_map(map) when is_map(map), do: new(map)
 
   @doc false
+  @spec validate(Jido.Joi.schema(), t()) :: :ok | {:error, String.t()}
   def validate(_schema, %__MODULE__{} = value) do
     with :ok <- required_variant(value),
          :ok <- only_selected_variant(value) do

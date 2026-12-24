@@ -82,6 +82,7 @@ defmodule Jido.Chat.FileSource do
   def from_map(map) when is_map(map), do: new(map)
 
   @doc false
+  @spec validate(Jido.Joi.schema(), t()) :: :ok | {:error, String.t()}
   def validate(_schema, %__MODULE__{} = value) do
     selected = Enum.count([value.reference, value.url, value.content_base64], &(!is_nil(&1)))
 
