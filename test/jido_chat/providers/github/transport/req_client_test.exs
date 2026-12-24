@@ -86,10 +86,10 @@ defmodule Jido.Chat.GitHub.Transport.ReqClientTest do
     {:ok, port} = :inet.port(socket)
     :ok = :gen_tcp.close(socket)
 
-    assert {:error, {:unknown, :provider_failure, %{}}} =
+    assert {:error, {:not_attempted, :econnrefused}} =
              ReqClient.request("secret", :get, ["users", "octocat"], [], base_url: "http://127.0.0.1:#{port}")
 
-    assert {:error, {:unknown, :provider_failure, %{}}} =
+    assert {:error, {:not_attempted, :econnrefused}} =
              ReqClient.request("secret", :get, ["users", "octocat"], [],
                base_url: "http://127.0.0.1:#{port}",
                req_adapter: nil
@@ -132,6 +132,13 @@ defmodule Jido.Chat.GitHub.Transport.ReqClientTest do
 
     Process.put(:req_client_response, %Req.TransportError{reason: :closed})
     assert {:error, {:unknown, :provider_failure, %{}}} = get()
+  end
+
+  test "reports a request that never reached GitHub as not attempted" do
+    for reason <- [:econnrefused, :nxdomain, :ehostunreach, :enetunreach] do
+      Process.put(:req_client_response, %Req.TransportError{reason: reason})
+      assert {:error, {:not_attempted, ^reason}} = get()
+    end
   end
 
   defp get, do: ReqClient.request("secret", :get, ["users", "octocat"], [], options())

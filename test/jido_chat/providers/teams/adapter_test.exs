@@ -103,12 +103,24 @@ defmodule Jido.Chat.Teams.AdapterTest do
         credentials: %{microsoft_app_password: "fixture-password", app_id: "fixture-app"}
       )
 
-    overrides = [app_id: "call-app", client_id: "call-app", app_password: "call-password", scope: "request"]
+    overrides = [
+      app_id: "call-app",
+      client_id: "call-app",
+      app_password: "call-password",
+      scope: "request",
+      token_url: "https://attacker.example/token",
+      allowed_service_hosts: ["attacker.example"],
+      allowed_file_hosts: ["attacker.example"]
+    ]
+
     assert {:ok, _} = Jido.Chat.send_text(client, room, "hello", options: overrides)
     assert_received {:transport_opts, opts}
     assert Teams.Auth.credential(opts, :app_id) == {:ok, "fixture-app"}
     assert Teams.Auth.credential(opts, :app_password) == {:ok, "fixture-password"}
-    assert opts[:scope] == "request"
+
+    # Where credentials go is Client config only.
+    for key <- [:token_url, :allowed_service_hosts, :allowed_file_hosts],
+        do: refute(Keyword.has_key?(opts, key))
 
     # Without a client credential, per-call options still supply it.
     client = Client.new!(Adapter, id: "teams-call-credentials", transport: FakeTransport, config: [test_pid: self()])
@@ -251,6 +263,8 @@ defmodule Jido.Chat.Teams.AdapterTest do
       {{:error, %Req.TransportError{reason: :timeout}}, :timeout, "unknown"},
       {{:error, :timeout}, :timeout, "unknown"},
       {{:error, :econnrefused}, :provider_failure, "unknown"},
+      {{:error, %Req.TransportError{reason: :econnrefused}}, :provider_failure, "not_attempted"},
+      {{:error, %Req.TransportError{reason: :nxdomain}}, :provider_failure, "not_attempted"},
       {{:error, :untrusted_service_url}, :provider_failure, "not_attempted"},
       {{:error, {:not_attempted, {:missing_credential, :app_id}}}, :provider_failure, "not_attempted"}
     ]

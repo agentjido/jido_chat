@@ -12,6 +12,9 @@ defmodule Jido.Chat.Teams.Operations do
     :untrusted_media_url,
     :invalid_max_media_bytes
   ]
+  # Keys that decide where credentials and the bot token are sent. Only the
+  # Client config may set them; per-call options cannot redirect a credential.
+  @config_only [:token_url, :allowed_service_hosts, :allowed_file_hosts, :req]
   @refused_media [:media_too_large, :too_many_redirects, :invalid_media_redirect, :invalid_media_body]
 
   @doc false
@@ -25,7 +28,7 @@ defmodule Jido.Chat.Teams.Operations do
     transport_opts =
       client.config
       |> Keyword.put(:transport, client.transport)
-      |> Keyword.merge(opts)
+      |> Keyword.merge(Keyword.drop(opts, @config_only))
       |> Keyword.drop(protected)
       |> Keyword.merge(credentials)
 
@@ -118,6 +121,8 @@ defmodule Jido.Chat.Teams.Operations do
   defp classify({:ok, _} = ok), do: ok
   defp classify({:error, reason}), do: {:error, failure(reason)}
 
+  @unreached [:econnrefused, :nxdomain, :ehostunreach, :enetunreach]
+
   defp failure(:invalid_provider_result), do: :invalid_provider_result
   defp failure({class, _} = reason) when class == :not_attempted, do: reason
   defp failure({class, _, _} = reason) when class in [:rejected, :unknown], do: reason
@@ -131,6 +136,9 @@ defmodule Jido.Chat.Teams.Operations do
   defp failure({:http_error, _status}), do: {:unknown, :provider_failure, %{}}
   defp failure(%{__exception__: true, reason: :timeout}), do: {:unknown, :timeout, %{}}
   defp failure(:timeout), do: {:unknown, :timeout, %{}}
+
+  # The request never reached the Bot Connector.
+  defp failure(%{__exception__: true, reason: reason}) when reason in @unreached, do: {:not_attempted, reason}
   defp failure(reason) when reason in @before_io, do: {:not_attempted, reason}
   defp failure(reason) when reason in @refused_media, do: {:rejected, :provider_failure}
   defp failure(_reason), do: {:unknown, :provider_failure, %{}}

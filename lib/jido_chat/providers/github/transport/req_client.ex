@@ -53,11 +53,18 @@ defmodule Jido.Chat.GitHub.Transport.ReqClient do
 
   # Encode each value as one path segment so "/" or ".." cannot change the endpoint.
   defp encode_path(path), do: Enum.map_join(path, &("/" <> segment(&1)))
+  @unreached [:econnrefused, :nxdomain, :ehostunreach, :enetunreach]
+
   defp segment(value), do: URI.encode(to_string(value), &URI.char_unreserved?/1)
 
   defp response({:ok, %Req.Response{status: status, body: body}}) when status in 200..299, do: {:ok, body}
   defp response({:ok, %Req.Response{} = response}), do: {:error, status_error(response)}
   defp response({:error, %Req.TransportError{reason: :timeout}}), do: {:error, {:unknown, :timeout, %{}}}
+
+  # The request never reached GitHub.
+  defp response({:error, %Req.TransportError{reason: reason}}) when reason in @unreached,
+    do: {:error, {:not_attempted, reason}}
+
   defp response({:error, _reason}), do: {:error, {:unknown, :provider_failure, %{}}}
 
   defp status_error(%Req.Response{status: status} = response) do
