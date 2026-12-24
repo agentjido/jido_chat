@@ -47,7 +47,7 @@ defmodule Jido.Chat.Teams.ConversationRef do
     end
 
     %__MODULE__{
-      conversation_id: to_string(conversation_id),
+      conversation_id: stringify(conversation_id),
       service_url: normalize_service_url(service_url),
       tenant_id: stringify(value(attrs, :tenant_id)),
       scope: normalize_scope(value(attrs, :scope)),
@@ -82,7 +82,7 @@ defmodule Jido.Chat.Teams.ConversationRef do
       _other -> {:error, :invalid_conversation_reference}
     end
   rescue
-    _ in [ArgumentError, Protocol.UndefinedError] -> {:error, :invalid_conversation_reference}
+    ArgumentError -> {:error, :invalid_conversation_reference}
   end
 
   def decode(_value), do: {:error, :invalid_conversation_reference}
@@ -96,7 +96,7 @@ defmodule Jido.Chat.Teams.ConversationRef do
   def cast(value, _opts) when is_map(value) do
     {:ok, new(value)}
   rescue
-    _ in [ArgumentError, Protocol.UndefinedError] -> {:error, :invalid_conversation_reference}
+    ArgumentError -> {:error, :invalid_conversation_reference}
   end
 
   def cast(@prefix <> _rest = encoded, _opts), do: decode(encoded)
@@ -155,7 +155,7 @@ defmodule Jido.Chat.Teams.ConversationRef do
 
   defp normalize_service_url(service_url) do
     service_url
-    |> to_string()
+    |> stringify()
     |> String.trim()
     |> String.trim_trailing("/")
   end
@@ -177,6 +177,12 @@ defmodule Jido.Chat.Teams.ConversationRef do
   defp value(map, key), do: Map.get(map, key) || Map.get(map, Atom.to_string(key))
 
   defp blank?(value), do: value in [nil, ""]
+  # Fields are text or integer IDs. Anything else (a map, list or atom) is a
+  # malformed reference, reported by cast/2 and decode/1 as an error.
   defp stringify(nil), do: nil
-  defp stringify(value), do: to_string(value)
+  defp stringify(value) when is_binary(value), do: value
+  defp stringify(value) when is_integer(value), do: Integer.to_string(value)
+
+  defp stringify(value),
+    do: raise(ArgumentError, "invalid conversation reference field: #{inspect(value)}")
 end

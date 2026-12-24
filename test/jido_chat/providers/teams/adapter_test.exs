@@ -271,7 +271,7 @@ defmodule Jido.Chat.Teams.AdapterTest do
     }
 
     assert {:ok, delivery} =
-             Jido.Chat.normalize(client, [%{"type" => "conversationUpdate"}, no_sender, "x"])
+             Jido.Chat.normalize(client, [%{"type" => "installationUpdate"}, no_sender, "x"])
 
     assert Enum.map(delivery.signals, &{&1.data["item_index"], &1.data["code"]}) ==
              [{0, "unsupported_item"}, {1, "invalid_item"}, {2, "invalid_item"}]

@@ -66,6 +66,10 @@ defmodule Jido.Chat.Teams do
     [
       Jido.Chat.Signal.MessageReceived,
       Jido.Chat.Signal.MessageUpdated,
+      Jido.Chat.Signal.MessageDeleted,
+      Jido.Chat.Signal.ReactionAdded,
+      Jido.Chat.Signal.ReactionRemoved,
+      Jido.Chat.Signal.MembershipChanged,
       Jido.Chat.Signal.NormalizationFailed
     ]
   end
