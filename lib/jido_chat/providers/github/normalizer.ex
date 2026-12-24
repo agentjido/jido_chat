@@ -44,14 +44,16 @@ defmodule Jido.Chat.GitHub.Normalizer do
     room_id = room(repo, issue)
 
     if comment_event?(comment, room_id, action) do
-      comment_signal(client, delivery_id, item, comment, issue, action, room_id)
+      # A comment the Signal schema rejects, such as one without an ID, fails on its own.
+      with {:error, _reason} <- comment_signal(client, delivery_id, item, comment, issue, action, room_id),
+           do: failure(client, delivery_id, item, index, "invalid_item", room_id)
     else
-      failure(client, delivery_id, item, index, room_id)
+      failure(client, delivery_id, item, index, "unsupported_item", room_id)
     end
   end
 
   defp map_item(client, delivery_id, item, index),
-    do: failure(client, delivery_id, item, index, nil)
+    do: failure(client, delivery_id, item, index, "unsupported_item", nil)
 
   defp comment_event?(comment, room_id, action),
     do: is_map(comment) and is_binary(room_id) and action in ["created", "edited"]
@@ -83,12 +85,12 @@ defmodule Jido.Chat.GitHub.Normalizer do
 
   defp maybe_received(data, _, _), do: data
 
-  defp failure(client, delivery_id, item, index, room_id) do
+  defp failure(client, delivery_id, item, index, code, room_id) do
     data =
       %{
         "item_id" => item_id(item),
         "delivery_id" => delivery_id,
-        "code" => "unsupported_item",
+        "code" => code,
         "item_index" => index,
         "provider_kind" => "github_webhook"
       }

@@ -51,4 +51,21 @@ defmodule Jido.Chat.GitHub.NormalizerTest do
 
     assert {:error, _} = Jido.Chat.normalize(client, :invalid)
   end
+
+  # Issue #28: one comment without an ID must not fail the whole delivery.
+  test "reports a comment without an ID and keeps the other items", %{client: client} do
+    missing_id = put_in(@comment["comment"]["id"], nil)
+    second = put_in(@comment["comment"]["id"], 10)
+
+    assert {:ok, delivery} = Jido.Chat.normalize(client, [@comment, missing_id, second])
+    assert [first, failed, last] = delivery.signals
+    assert first.data["message_id"] == "9"
+    assert last.data["message_id"] == "10"
+    assert failed.type == "jido.chat.normalization.failed"
+    assert failed.data["code"] == "invalid_item"
+    assert failed.data["item_index"] == 1
+    assert failed.data["room_id"] == "agentjido/chat#1"
+
+    assert {:ok, %{signals: [%{type: "jido.chat.normalization.failed"}]}} = Jido.Chat.normalize(client, missing_id)
+  end
 end
