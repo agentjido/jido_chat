@@ -175,6 +175,41 @@ defmodule Jido.Chat.Telegram.NormalizerTest do
     refute Map.has_key?(fact.data["reply_context"], "media")
   end
 
+  test "text mentions keep the user ID and formatting entities are not mentions", %{binding: binding} do
+    entities = [
+      %{"type" => "bold", "offset" => 0, "length" => 3},
+      %{"type" => "text_mention", "offset" => 4, "length" => 3, "user" => %{"id" => 77, "username" => "ann"}}
+    ]
+
+    payload = update(10, %{"message" => message(%{"text" => "Hi, Ann", "entities" => entities})})
+
+    [fact] = normalized(binding, payload).signals
+    refute fact.data["mentioned"]
+    assert fact.data["mention_details"] == [%{"id" => "77", "username" => "ann", "offset" => 4, "length" => 3}]
+  end
+
+  test "custom emoji reactions keep the custom emoji ID", %{binding: binding} do
+    payload = %{
+      "update_id" => 10,
+      "message_reaction" => %{
+        "chat" => %{"id" => -123},
+        "message_id" => 7,
+        "user" => %{"id" => 42},
+        "old_reaction" => [],
+        "new_reaction" => [%{"type" => "custom_emoji", "custom_emoji_id" => "5368324170671202286"}]
+      }
+    }
+
+    assert [%{type: "jido.chat.reaction.added"} = fact] = normalized(binding, payload).signals
+    assert fact.data["reaction"] == "custom_emoji:5368324170671202286"
+  end
+
+  test "channel chats are channel conversations", %{binding: binding} do
+    chat = %{"id" => -100_123, "type" => "channel", "title" => "News"}
+    [fact] = normalized(binding, update(10, %{"message" => message(%{"chat" => chat})})).signals
+    assert fact.data["conversation_kind"] == "channel"
+  end
+
   test "edited messages and edited channel posts are update facts", %{binding: binding} do
     for kind <- ~w(edited_message edited_channel_post) do
       [fact] = normalized(binding, %{"update_id" => 20, kind => message(%{"edit_date" => 200})}).signals
@@ -299,6 +334,15 @@ defmodule Jido.Chat.Telegram.NormalizerTest do
     [fact] = normalized(binding, update(10, %{"message" => message(%{"sticker" => sticker})})).signals
     assert [media] = fact.data["media"]
     assert media["metadata"] == %{"telegram" => %{"is_animated" => false, "is_video" => false}}
+
+    for {flags, kind, media_type} <- [
+          {%{is_video: true, is_animated: false}, "video", "video/webm"},
+          {%{is_video: false, is_animated: true}, "file", "application/x-tgsticker"}
+        ] do
+      sticker = struct!(ExGram.Model.Sticker, Map.merge(%{file_id: "sticker", width: 512, height: 512}, flags))
+      [fact] = normalized(binding, update(10, %{"message" => message(%{"sticker" => sticker})})).signals
+      assert [%{"kind" => ^kind, "media_type" => ^media_type}] = fact.data["media"]
+    end
   end
 
   test "malformed items produce registered failures between valid messages", %{binding: binding} do
