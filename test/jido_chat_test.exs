@@ -1,22 +1,51 @@
 defmodule Jido.ChatTest do
   use ExUnit.Case, async: true
 
-  alias Jido.Chat
+  @actions [
+    Jido.Chat.AddReaction,
+    Jido.Chat.CreateThread,
+    Jido.Chat.DeleteMessage,
+    Jido.Chat.DownloadFile,
+    Jido.Chat.EditMessage,
+    Jido.Chat.FetchMessage,
+    Jido.Chat.FetchMessages,
+    Jido.Chat.FetchMetadata,
+    Jido.Chat.FetchSubject,
+    Jido.Chat.FetchThread,
+    Jido.Chat.GetThreadParticipants,
+    Jido.Chat.GetUser,
+    Jido.Chat.ListThreads,
+    Jido.Chat.LoadOptions,
+    Jido.Chat.MarkAsRead,
+    Jido.Chat.OpenDm,
+    Jido.Chat.OpenModal,
+    Jido.Chat.PostEphemeral,
+    Jido.Chat.RemoveReaction,
+    Jido.Chat.SendFile,
+    Jido.Chat.SendMessage,
+    Jido.Chat.StartTyping,
+    Jido.Chat.StreamText
+  ]
 
-  test "facade constructors delegate to core structs" do
-    room = Chat.new_room(%{type: :direct})
-    participant = Chat.new_participant(%{type: :human})
+  test "the public facade exposes native operations and pure rendering" do
+    assert Enum.sort(Jido.Chat.actions()) == @actions
+    assert Jido.Chat.emoji(":thumbsup:") == "👍"
 
-    message =
-      Chat.message(%{
-        external_room_id: room.id,
-        external_message_id: "m1",
-        text: "hello"
-      })
+    for {name, arity} <- [message: 1, new_room: 1, new_participant: 1, text: 1] do
+      refute function_exported?(Jido.Chat, name, arity)
+    end
+  end
 
-    assert room.type == :direct
-    assert participant.type == :human
-    assert message.text == "hello"
-    assert message.external_room_id == room.id
+  test "the core catalog holds 86 distinct Signal definitions" do
+    definitions = Jido.Chat.signal_definitions()
+    assert length(definitions) == 86
+    assert Enum.uniq(definitions) == definitions
+    assert %Jido.Signal.Catalog{} = Jido.Chat.catalog()
+  end
+
+  test "SDK startup starts core execution without registering Chat processes" do
+    assert :jido in Application.spec(:jido_chat, :applications)
+    assert Application.spec(:jido_chat, :registered) == []
+    assert Application.spec(:jido_chat, :mod) == []
   end
 end

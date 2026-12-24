@@ -1,0 +1,55 @@
+name: Chat ecosystem tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: ${{ matrix.package }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # These packages resolve their own published Jido Chat versions.
+          - package: jido_messaging
+            revision: 9a31231de5d5dba4abc9ea0bfee12ed2e1405413
+          - package: jido_chat_mattermost
+            repository: www-zaq-ai/jido_chat_mattermost
+            revision: 93025d5205e070eebbecf89e539d32bdf1fde3ff
+    env:
+      MIX_ENV: test
+    steps:
+      - name: Check out package
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ matrix.repository || format('agentjido/{0}', matrix.package) }}
+          ref: ${{ matrix.revision }}
+          path: ${{ matrix.package }}
+          persist-credentials: false
+
+      - name: Set up Erlang and Elixir
+        uses: erlef/setup-beam@fc68ffb90438ef2936bbb3251622353b3dcb2f93 # v1.24.0
+        with:
+          otp-version: "28.3"
+          elixir-version: "1.19.5"
+
+      - name: Install dependencies
+        working-directory: ${{ matrix.package }}
+        run: mix deps.get --only test
+
+      - name: Run offline tests
+        working-directory: ${{ matrix.package }}
+        run: mix test

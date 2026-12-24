@@ -1,9 +1,9 @@
 defmodule Jido.Chat.MixProject do
   use Mix.Project
 
-  @version "1.2.1"
+  @version "3.0.0-dev"
   @source_url "https://github.com/agentjido/jido_chat"
-  @description "Core chat SDK types and adapter contracts for the Jido ecosystem"
+  @description "Chat SDK, Agent integration, and optional messaging Runtime for Jido"
 
   def project do
     [
@@ -11,6 +11,7 @@ defmodule Jido.Chat.MixProject do
       version: @version,
       elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
+      compilers: [:boundary] ++ Mix.compilers(),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       aliases: aliases(),
@@ -22,13 +23,11 @@ defmodule Jido.Chat.MixProject do
       docs: docs(),
       test_coverage: [
         tool: ExCoveralls,
-        summary: [threshold: 0],
-        export: "cov"
+        summary: [threshold: 90],
+        export: "excoveralls"
       ],
       dialyzer: [
-        plt_local_path: "priv/plts/project.plt",
-        plt_core_path: "priv/plts/core.plt",
-        plt_add_apps: [:mix, :ex_unit]
+        plt_add_apps: [:mix, :ex_unit, :jido]
       ]
     ]
   end
@@ -38,8 +37,10 @@ defmodule Jido.Chat.MixProject do
       preferred_envs: [
         quality: :test,
         q: :test,
+        "test.contracts": :test,
         cover: :test,
         coveralls: :test,
+        "coveralls.json": :test,
         "coveralls.github": :test,
         "coveralls.html": :test
       ]
@@ -55,17 +56,46 @@ defmodule Jido.Chat.MixProject do
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
 
+  # Plumbline requires Elixir 1.20. Keep the dependency in the lock on older versions.
+  defp plumbline_envs do
+    if Version.match?(System.version(), "~> 1.20"), do: [:dev, :test], else: []
+  end
+
   defp deps do
     [
+      # SDK: execution, Signals, Markdown, JSON, schemas, and errors.
+      {:mdex, "~> 0.15.0"},
       {:jason, "~> 1.4"},
-      {:zoi, "~> 0.20.0"},
       {:splode, "~> 0.3.0"},
+
+      # Core execution runtime and Agent Plugin DSL. The host starts each Jido instance.
+      {:jido, "~> 3.0.0-beta.3"},
+      {:spark, "~> 2.7", runtime: false},
+
+      # Compile-time checks for Core, Integration, and Runtime dependencies.
+      {:boundary, "~> 0.11", runtime: false},
+
+      # Provider-only SDKs. Req, Mint, and WebSockex are already in Jido's dependency graph.
+      {:amarula, "~> 0.6.2", optional: true},
+      {:ex_gram, "~> 0.71.0", optional: true},
+      {:jose, "~> 1.11", optional: true},
+      {:mint_web_socket, "~> 1.0.6", optional: true},
+      {:xdk_elixir, "~> 1.0", optional: true},
+
+      # Tests and coverage.
+      {:covenant, "~> 0.2.0", only: [:dev, :test], runtime: false},
+      {:excoveralls, "~> 0.18", only: :test},
+
+      # Formatting, static checks, and documentation.
+      {:sourceror, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:plumbline, "1.0.0-rc.1", only: plumbline_envs(), runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:doctor, "~> 0.21", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40.4", only: :dev, runtime: false},
-      {:excoveralls, "~> 0.18", only: [:dev, :test]},
-      {:git_hooks, "~> 0.8", only: [:dev, :test], runtime: false},
+
+      # Optional local hooks and release commands.
+      {:git_hooks, "~> 0.8", only: :dev, runtime: false},
       {:git_ops, "~> 2.9", only: :dev, runtime: false}
     ]
   end
@@ -75,11 +105,12 @@ defmodule Jido.Chat.MixProject do
       setup: ["deps.get"],
       install_hooks: ["git_hooks.install"],
       q: ["quality"],
+      "test.contracts": ["covenant.check"],
       cover: ["coveralls"],
       quality: [
         "format --check-formatted",
         "compile --warnings-as-errors",
-        "credo --min-priority higher",
+        "credo --strict --all",
         "dialyzer",
         "doctor --raise"
       ]
@@ -117,8 +148,80 @@ defmodule Jido.Chat.MixProject do
         "README.md",
         "CHANGELOG.md",
         "CONTRIBUTING.md",
-        "guides/adapter_test_kit.md"
+        "guides/adapter_test_kit.md",
+        "guides/contracts.md",
+        "guides/static_sdk.md",
+        "guides/agent_plugin.md",
+        "guides/runtime.md",
+        "guides/storage_adapters.md",
+        "guides/public_api.md",
+        "guides/source_layout.md",
+        "guides/providers.md",
+        "guides/providers/telegram.md",
+        "guides/providers/telegram-contracts.md",
+        "guides/providers/discord.md",
+        "guides/providers/discord-operation-matrix.md",
+        "guides/providers/slack.md",
+        "guides/providers/signal.md",
+        "guides/providers/x.md",
+        "guides/providers/github.md",
+        "guides/providers/teams.md",
+        "guides/providers/whatsapp.md",
+        "guides/architecture.md",
+        "guides/public_signal_migration.md"
+      ],
+      groups_for_extras: [
+        Guides: ~r"^guides/[^/]+\.md$",
+        Providers: ~r"^guides/providers/"
+      ],
+      groups_for_modules: [
+        "Client and SDK": [
+          Jido.Chat,
+          Jido.Chat.Client,
+          Jido.Chat.Adapter,
+          Jido.Chat.Delivery,
+          Jido.Chat.AI,
+          Jido.Chat.Error,
+          Jido.Chat.Errors,
+          Jido.Chat.Errors.Contract,
+          Jido.Chat.Errors.Validation,
+          Jido.Chat.Operations.Definition
+        ],
+        "Portable Values": [
+          Jido.Chat.Actor,
+          Jido.Chat.Content,
+          Jido.Chat.FileSource,
+          Jido.Chat.IdentitySource,
+          Jido.Chat.Media,
+          Jido.Chat.Message,
+          Jido.Chat.Post,
+          Jido.Chat.Principal,
+          Jido.Chat.ResourceRef
+        ],
+        "Identity and Authorization": ~r/^Jido\.Chat\.(IdentityProvider|Authorizer)(\.|$)/,
+        "Agent Plugin and Sensor": ~r/^Jido\.Chat\.(Plugin|Sensor)(\.|$)/,
+        "Telegram Provider": ~r/^Jido\.Chat\.Telegram(\.|$)/,
+        "Discord Provider": ~r/^Jido\.Chat\.Discord(\.|$)/,
+        "Slack Provider": ~r/^Jido\.Chat\.Slack(\.|$)/,
+        "Signal Messenger Provider": source_dir("providers/signal"),
+        "X Provider": ~r/^Jido\.Chat\.X(\.|$)/,
+        "GitHub Provider": ~r/^Jido\.Chat\.GitHub(\.|$)/,
+        "Microsoft Teams Provider": ~r/^Jido\.Chat\.Teams(\.|$)/,
+        "WhatsApp Provider": ~r/^(Jido\.Chat\.WhatsApp(\.|$)|Mix\.Tasks\.JidoChat\.Whatsapp)/,
+        Actions: source_dir("operations"),
+        Signals: source_dir("signal"),
+        Rendering: source_dir("rendering"),
+        Runtime: ~r/^Jido\.Chat\.Runtime(\.|$)/,
+        "Adapter Test Kit": ~r/^Jido\.Chat\.AdapterTestKit(\.|$)/
       ]
     ]
+  end
+
+  # Groups the modules defined under lib/jido_chat/<dir>. Generated Actions have flat
+  # names, and the Signal Messenger provider shares the Jido.Chat.Signal prefix with
+  # core Signals, so the source file decides these groups.
+  defp source_dir(dir) do
+    fragment = "/lib/jido_chat/#{dir}/"
+    fn metadata -> String.contains?(to_string(metadata[:source_path]), fragment) end
   end
 end
