@@ -11,11 +11,37 @@ defmodule Jido.Chat.Adapter do
   in `invoke/3`. Its source Enumerable is `opts[:stream]`. The adapter selects its
   delivery method and consumes the source in the Action execution task. Return the final
   canonical message, as for SendMessage. Do not put the source in a Signal.
+
+  An adapter that links an account interactively, such as by QR code, implements
+  the optional `c:authenticate/3` callback. Hosts call it through `authenticate/4`.
+  Core validates the request and delegates; the adapter owns challenges and
+  session state, and the authorized host owns persistence and activation.
   """
   alias Jido.Chat.{Client, Delivery}
   alias Jido.Chat.Operations.Definition, as: Operation
   alias Jido.Chat.Operations.Definitions
   @type capabilities :: %{optional(atom()) => :native | :unsupported}
+
+  @typedoc "An interactive authentication command for one opaque session."
+  @type authentication_request ::
+          %{op: :begin}
+          | %{op: :status | :retry | :cancel, session: term()}
+          | %{op: :confirm, session: term(), account_id: String.t()}
+
+  @typedoc "A sanitized authentication phase. It never carries credentials."
+  @type authentication_response :: %{
+          :phase => :pending | :challenge | :authenticated | :saved | :failed | :cancelled,
+          :session => term(),
+          optional(:challenge) => %{type: :qr, value: String.t(), expires_at: term()},
+          optional(:account) => %{external_id: String.t(), display_name: String.t() | nil},
+          optional(:receipt) => map(),
+          optional(:runtime_pending) => boolean(),
+          optional(:summary) => String.t()
+        }
+
+  @typedoc "The result of an authentication command."
+  @type authentication_result :: {:ok, authentication_response()} | {:error, atom()}
+
   @callback channel_type() :: atom()
   @callback capabilities() :: capabilities()
   @callback default_transport() :: module()
@@ -24,7 +50,19 @@ defmodule Jido.Chat.Adapter do
   @doc "Declares provider operations for discovery and execution."
   @callback operation_definitions() :: [Operation.t()]
   @callback event_definitions() :: [module()]
-  @optional_callbacks default_transport: 0, operation_definitions: 0, event_definitions: 0
+
+  @doc """
+  Handles begin, status, retry, confirm, and cancel for an authorized, non-nil owner.
+
+  Options are trusted host configuration. Session handles stay opaque. Responses
+  must not contain credentials, raw provider errors, or host context.
+  """
+  @callback authenticate(authentication_request(), owner_id :: term(), keyword()) ::
+              authentication_result()
+  @optional_callbacks default_transport: 0,
+                      operation_definitions: 0,
+                      event_definitions: 0,
+                      authenticate: 3
 
   @doc "Declares a stateless provider adapter."
   @spec __using__(keyword()) :: Macro.t()
@@ -70,6 +108,39 @@ defmodule Jido.Chat.Adapter do
       nil -> nil
     end
   end
+
+  @doc """
+  Runs optional interactive authentication.
+
+  Returns `{:error, :invalid_request}` for a malformed request, nil owner, or
+  invalid options, and `{:error, :unsupported}` when the adapter has no
+  `c:authenticate/3`. Otherwise it returns the callback result unchanged. The
+  host must authorize the owner before every call.
+  """
+  @spec authenticate(module(), authentication_request(), term(), keyword()) :: authentication_result()
+  def authenticate(adapter, request, owner_id, opts \\ []) do
+    cond do
+      is_nil(owner_id) or not (is_list(opts) and Keyword.keyword?(opts)) or
+          not valid_authentication_request?(request) ->
+        {:error, :invalid_request}
+
+      not (Code.ensure_loaded?(adapter) and function_exported?(adapter, :authenticate, 3)) ->
+        {:error, :unsupported}
+
+      true ->
+        adapter.authenticate(request, owner_id, opts)
+    end
+  end
+
+  defp valid_authentication_request?(%{op: :begin}), do: true
+
+  defp valid_authentication_request?(%{op: op, session: session}) when op in [:status, :retry, :cancel],
+    do: not is_nil(session)
+
+  defp valid_authentication_request?(%{op: :confirm, session: session, account_id: id}),
+    do: not is_nil(session) and is_binary(id) and byte_size(id) > 0
+
+  defp valid_authentication_request?(_), do: false
 
   @doc "Returns explicit operation support. No fallback is inferred."
   @spec capabilities(module()) :: capabilities()

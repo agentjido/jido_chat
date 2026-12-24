@@ -64,11 +64,12 @@ defmodule Jido.Chat.AdapterContractTest do
                invoke: 3,
                normalize: 3,
                operation_definitions: 0,
-               event_definitions: 0
+               event_definitions: 0,
+               authenticate: 3
              )
 
     assert Enum.sort(Chat.Adapter.behaviour_info(:optional_callbacks)) ==
-             Enum.sort(default_transport: 0, operation_definitions: 0, event_definitions: 0)
+             Enum.sort(default_transport: 0, operation_definitions: 0, event_definitions: 0, authenticate: 3)
 
     refute function_exported?(Chat.Client, :options, 1)
 

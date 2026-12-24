@@ -530,6 +530,16 @@
       "macro"
     ],
     [
+      "authenticate",
+      3,
+      "function"
+    ],
+    [
+      "authenticate",
+      4,
+      "function"
+    ],
+    [
       "capabilities",
       1,
       "function"
