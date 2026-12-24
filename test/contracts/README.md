@@ -20,8 +20,8 @@ uses independent adapters and a provider extension. Tests cover valid and invali
 input, two client identities, safe failures, private options, stream consumption,
 deadlines, and complete delivery validation.
 
-The [Telegram](jido_chat_telegram/) and [Discord](jido_chat_discord/) directories
-define provider contracts. Their tests are in `providers/` and their fixed
+The [Telegram](jido_chat_telegram/), [Discord](jido_chat_discord/) and
+[Slack](jido_chat_slack/) directories define provider contracts. Their tests are in `providers/` and their fixed
 fixtures are in `fixtures/`. The component IDs remain stable after the move.
 
 ## Run the gate

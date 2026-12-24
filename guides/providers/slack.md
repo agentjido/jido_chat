@@ -194,7 +194,8 @@ The Socket Mode message reaches `SupportReply`, which emits one
 `SendMessage` command. `Jido.Chat.Plugin.Execute` sends it through the Slack
 Client as a thread reply to the received message. Start the Agent with
 `Jido.start_agent/3` and wait with `Jido.AgentServer.await_ready/1`.
-`test/jido_chat/providers/slack/agent_test.exs` runs this Agent.
+The `jido_chat_slack.source.I5` contract test in
+`test/contracts/providers/slack/source_contract_test.exs` runs this Agent.
 
 Jido Chat core owns the Sensor, Agent integration, room runtime, storage, and
 durable declarations. The Slack provider owns only Slack protocol behavior.

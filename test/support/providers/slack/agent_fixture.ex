@@ -1,6 +1,6 @@
 defmodule Jido.Chat.Slack.AgentFixture do
   @moduledoc false
-  # The Agent from guides/providers/slack.md ("Reply from an Agent"), with a
+  # The Agent from guides/providers/slack.md ("Agent connection"), with a
   # recording Web API transport and a scripted Socket Mode connection.
 
   @doc false
