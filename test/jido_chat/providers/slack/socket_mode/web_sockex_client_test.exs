@@ -48,6 +48,63 @@ defmodule Jido.Chat.Slack.SocketMode.WebSockexClientTest do
     assert_receive {:DOWN, ^ref, :process, ^socket, :normal}
   end
 
+  test "wss connections verify the server certificate and host name by default" do
+    options = WebSockexClient.connection_options("wss://wss-primary.slack.com/link", headers: %{"x" => "1"})
+
+    assert options[:insecure] == false
+    assert options[:extra_headers] == [{"x", "1"}]
+    ssl = Keyword.fetch!(options, :ssl_options)
+    assert ssl[:verify] == :verify_peer
+    assert [_ | _] = ssl[:cacerts]
+    assert [match_fun: match_fun] = ssl[:customize_hostname_check]
+    assert is_function(match_fun)
+
+    custom = [verify: :verify_peer, cacertfile: ~c"/etc/custom.pem"]
+    assert WebSockexClient.connection_options("wss://slack.test", ssl_options: custom)[:ssl_options] == custom
+    refute Keyword.has_key?(WebSockexClient.connection_options("wss://slack.test", insecure: true), :ssl_options)
+    refute Keyword.has_key?(WebSockexClient.connection_options("ws://127.0.0.1:1/socket", []), :ssl_options)
+  end
+
+  @tag capture_log: true
+  test "a wss server with an untrusted certificate is rejected before any request" do
+    key = [key: {:rsa, 2048, 65_537}, digest: :sha256]
+
+    %{server_config: server} =
+      :public_key.pkix_test_data(%{
+        server_chain: %{root: key, intermediates: [], peer: key},
+        client_chain: %{root: key, intermediates: [], peer: key}
+      })
+
+    {:ok, listener} = :ssl.listen(0, [:binary, active: false, reuseaddr: true, ip: {127, 0, 0, 1}] ++ server)
+    {:ok, {_, port}} = :ssl.sockname(listener)
+    on_exit(fn -> :ssl.close(listener) end)
+
+    handshake = fn ->
+      Task.async(fn ->
+        {:ok, transport} = :ssl.transport_accept(listener, 2_000)
+        result = :ssl.handshake(transport, 2_000)
+        with {:ok, socket} <- result, do: :ssl.close(socket)
+        result
+      end)
+    end
+
+    url = "wss://localhost:#{port}/socket"
+
+    # Control: the same server completes a TLS handshake when verification is disabled.
+    peer = handshake.()
+    assert {:ok, insecure} = WebSockexClient.connect(url, self(), insecure: true)
+    assert {:ok, _} = Task.await(peer)
+    assert_receive {:socket_mode, ^insecure, {:disconnected, _}}, 2_000
+
+    peer = handshake.()
+    assert {:ok, socket} = WebSockexClient.connect(url, self())
+    assert {:error, {:tls_alert, {alert, _}}} = Task.await(peer)
+    assert alert in [:unknown_ca, :bad_certificate]
+    assert_receive {:socket_mode, ^socket, {:disconnected, reason}}, 2_000
+    assert is_atom(reason)
+    refute_received {:socket_mode, ^socket, :connected}
+  end
+
   defp read_headers(socket, headers) do
     case :gen_tcp.recv(socket, 0, 2_000) do
       {:ok, {:http_header, _, _, name, value}} ->
