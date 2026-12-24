@@ -60,6 +60,7 @@ defmodule Jido.Chat.Telegram.NormalizerTest do
         "message" =>
           message(%{
             "message_thread_id" => 8,
+            "is_topic_message" => true,
             "reply_to_message" => %{"message_id" => 6, "text" => "prior", "from" => %{"id" => 11}},
             "token" => "private-token",
             "private" => self()
@@ -76,6 +77,137 @@ defmodule Jido.Chat.Telegram.NormalizerTest do
     assert fact.data["conversation_kind"] == "group"
     assert fact.data["conversation_name"] == "Group"
     refute Jason.encode!(fact.data) =~ "private-token"
+  end
+
+  test "only a flagged topic message has a thread; an ordinary reply's message_thread_id is not one",
+       %{binding: binding} do
+    reply = %{"reply_to_message" => %{"message_id" => 42, "text" => "prior"}}
+    topic = %{"message_thread_id" => 9, "is_topic_message" => true}
+
+    cases = [
+      {%{}, nil, nil},
+      {Map.put(reply, "message_thread_id", 42), "42", nil},
+      {Map.merge(reply, %{"message_thread_id" => 42, "is_topic_message" => false}), "42", nil},
+      {Map.merge(reply, %{"message_thread_id" => 42, "is_topic_message" => "true"}), "42", nil},
+      {topic, nil, "9"},
+      {Map.merge(reply, topic), "42", "9"}
+    ]
+
+    for {fields, reply_to, thread} <- cases do
+      [fact, command] =
+        normalized(binding, update(10, %{"message" => message(Map.put(fields, "text", "/go now"))})).signals
+
+      assert fact.data["reply_to_id"] == reply_to
+      assert fact.data["thread_id"] == thread
+      assert Map.has_key?(fact.data, "thread_id") == not is_nil(thread)
+      assert command.type == "jido.chat.slash_command.received"
+      assert command.data["thread_id"] == thread
+    end
+
+    callback = fn fields ->
+      %{
+        "update_id" => 12,
+        "callback_query" => %{"id" => "cb", "data" => "ok", "from" => %{"id" => 42}, "message" => message(fields)}
+      }
+    end
+
+    [fact] = normalized(binding, callback.(Map.put(reply, "message_thread_id", 42))).signals
+    assert fact.data["thread_id"] == nil
+    [fact] = normalized(binding, callback.(topic)).signals
+    assert fact.data["thread_id"] == "9"
+  end
+
+  test "voice notes and audio files carry distinct audio roles", %{binding: binding} do
+    voice = %{"file_id" => "voice", "duration" => 3}
+    audio = %{"file_id" => "song", "duration" => 180, "mime_type" => "audio/ogg", "file_name" => "song.ogg"}
+
+    [fact] = normalized(binding, update(10, %{"message" => message(%{"voice" => voice})})).signals
+    assert [%{"kind" => "audio", "media_type" => "audio/ogg", "audio_role" => "voice_note"}] = fact.data["media"]
+
+    [fact] = normalized(binding, update(11, %{"message" => message(%{"audio" => audio})})).signals
+    assert [%{"kind" => "audio", "media_type" => "audio/ogg", "audio_role" => "audio_file"}] = fact.data["media"]
+
+    document = %{"file_id" => "doc", "mime_type" => "audio/mpeg"}
+    [fact] = normalized(binding, update(12, %{"message" => message(%{"document" => document})})).signals
+    assert [media] = fact.data["media"]
+    assert media["kind"] == "audio"
+    refute Map.has_key?(media, "audio_role")
+
+    raw = %ExGram.Model.Message{
+      message_id: 7,
+      chat: %ExGram.Model.Chat{id: -123, type: "supergroup"},
+      from: %ExGram.Model.User{id: 42, is_bot: false, first_name: "Peer"},
+      voice: %ExGram.Model.Voice{file_id: "voice", file_unique_id: "u", duration: 3}
+    }
+
+    [fact] = normalized(binding, %{"update_id" => 13, "message" => raw}).signals
+    assert [%{"audio_role" => "voice_note"}] = fact.data["media"]
+  end
+
+  test "a text reply to a voice note keeps the quoted media in the reply context", %{binding: binding} do
+    quoted = %{
+      "message_id" => 42,
+      "from" => %{"id" => 11, "first_name" => "Ann"},
+      "caption" => "listen",
+      "voice" => %{"file_id" => "quoted-voice", "duration" => 3}
+    }
+
+    [fact] =
+      normalized(binding, update(10, %{"message" => message(%{"text" => "Got it", "reply_to_message" => quoted})})).signals
+
+    assert fact.data["media"] in [nil, []]
+    assert fact.data["reply_to_id"] == "42"
+
+    assert %{"message_id" => "42", "text" => "listen", "media" => [media]} = fact.data["reply_context"]
+    assert media["kind"] == "audio"
+    assert media["audio_role"] == "voice_note"
+    assert media["resource_ref"]["id"] == "telegram://file/quoted-voice"
+
+    photo_reply =
+      message(%{
+        "photo" => [%{"file_id" => "own-photo"}],
+        "caption" => "mine",
+        "reply_to_message" => %{"message_id" => 41, "text" => "plain"}
+      })
+
+    [fact] = normalized(binding, update(11, %{"message" => photo_reply})).signals
+    assert [%{"resource_ref" => %{"id" => "telegram://file/own-photo"}}] = fact.data["media"]
+    refute Map.has_key?(fact.data["reply_context"], "media")
+  end
+
+  test "text mentions keep the user ID and formatting entities are not mentions", %{binding: binding} do
+    entities = [
+      %{"type" => "bold", "offset" => 0, "length" => 3},
+      %{"type" => "text_mention", "offset" => 4, "length" => 3, "user" => %{"id" => 77, "username" => "ann"}}
+    ]
+
+    payload = update(10, %{"message" => message(%{"text" => "Hi, Ann", "entities" => entities})})
+
+    [fact] = normalized(binding, payload).signals
+    refute fact.data["mentioned"]
+    assert fact.data["mention_details"] == [%{"id" => "77", "username" => "ann", "offset" => 4, "length" => 3}]
+  end
+
+  test "custom emoji reactions keep the custom emoji ID", %{binding: binding} do
+    payload = %{
+      "update_id" => 10,
+      "message_reaction" => %{
+        "chat" => %{"id" => -123},
+        "message_id" => 7,
+        "user" => %{"id" => 42},
+        "old_reaction" => [],
+        "new_reaction" => [%{"type" => "custom_emoji", "custom_emoji_id" => "5368324170671202286"}]
+      }
+    }
+
+    assert [%{type: "jido.chat.reaction.added"} = fact] = normalized(binding, payload).signals
+    assert fact.data["reaction"] == "custom_emoji:5368324170671202286"
+  end
+
+  test "channel chats are channel conversations", %{binding: binding} do
+    chat = %{"id" => -100_123, "type" => "channel", "title" => "News"}
+    [fact] = normalized(binding, update(10, %{"message" => message(%{"chat" => chat})})).signals
+    assert fact.data["conversation_kind"] == "channel"
   end
 
   test "edited messages and edited channel posts are update facts", %{binding: binding} do
@@ -202,6 +334,15 @@ defmodule Jido.Chat.Telegram.NormalizerTest do
     [fact] = normalized(binding, update(10, %{"message" => message(%{"sticker" => sticker})})).signals
     assert [media] = fact.data["media"]
     assert media["metadata"] == %{"telegram" => %{"is_animated" => false, "is_video" => false}}
+
+    for {flags, kind, media_type} <- [
+          {%{is_video: true, is_animated: false}, "video", "video/webm"},
+          {%{is_video: false, is_animated: true}, "file", "application/x-tgsticker"}
+        ] do
+      sticker = struct!(ExGram.Model.Sticker, Map.merge(%{file_id: "sticker", width: 512, height: 512}, flags))
+      [fact] = normalized(binding, update(10, %{"message" => message(%{"sticker" => sticker})})).signals
+      assert [%{"kind" => ^kind, "media_type" => ^media_type}] = fact.data["media"]
+    end
   end
 
   test "malformed items produce registered failures between valid messages", %{binding: binding} do

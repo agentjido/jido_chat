@@ -33,6 +33,15 @@ defmodule Jido.Chat.Signal.Transport.JsonRpcClient do
     end
   end
 
+  @doc "Lists the account's groups through the daemon's `listGroups` method."
+  @spec list_groups(String.t() | nil, keyword()) :: {:ok, [map()]} | {:error, term()}
+  @impl true
+  def list_groups(account, opts \\ []) do
+    with {:ok, result} <- rpc("listGroups", maybe_put_account(%{}, account), opts) do
+      {:ok, normalize_receive_messages(result)}
+    end
+  end
+
   defp rpc(method, params, opts) do
     with :ok <- Dependencies.req() do
       request(method, params, opts)
@@ -122,26 +131,25 @@ defmodule Jido.Chat.Signal.Transport.JsonRpcClient do
     timestamp = Keyword.get(opts, :quote_timestamp) || Keyword.get(opts, :reply_to_id)
 
     author =
-      Keyword.get(opts, :quote_author) || Keyword.get(opts, :reply_author) || to_string(target)
+      Keyword.get(opts, :quote_author) || Keyword.get(opts, :reply_author) ||
+        quote_author(to_string(target))
 
     message = Keyword.get(opts, :quote_message)
 
-    cond do
-      timestamp in [nil, ""] ->
-        params
-
-      message in [nil, ""] ->
-        params
-        |> Map.put("quoteTimestamp", timestamp)
-        |> Map.put("quoteAuthor", author)
-
-      true ->
-        params
-        |> Map.put("quoteTimestamp", timestamp)
-        |> Map.put("quoteAuthor", author)
-        |> Map.put("quoteMessage", message)
+    if timestamp in [nil, ""] or author in [nil, ""] do
+      params
+    else
+      params
+      |> Map.put("quoteTimestamp", timestamp)
+      |> Map.put("quoteAuthor", author)
+      |> then(&if(message in [nil, ""], do: &1, else: Map.put(&1, "quoteMessage", message)))
     end
   end
+
+  # A group room is not a message author, so a group reply needs an explicit
+  # author. signal-cli rejects the group ID as an invalid phone number.
+  defp quote_author("group:" <> _group_id), do: nil
+  defp quote_author(target), do: target
 
   defp send_params(target, text) do
     target = to_string(target)

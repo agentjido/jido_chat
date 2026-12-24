@@ -187,9 +187,24 @@ defmodule Jido.Chat.Signal.Transport.JsonRpcClientTest do
     assert_received {:rpc_send_body, body}
     assert body["params"]["account"] == "+15555550101"
     assert body["params"]["groupId"] == "group-1"
-    assert body["params"]["quoteTimestamp"] == "10"
-    assert body["params"]["quoteAuthor"] == "group:group-1"
+    # signal-cli rejects a group id as a quote author, so a group reply without
+    # the original author sends no quote, as the CLI transport does.
+    refute Map.has_key?(body["params"], "quoteTimestamp")
+    refute Map.has_key?(body["params"], "quoteAuthor")
     refute Map.has_key?(body["params"], "attachments")
+
+    assert {:ok, _} =
+             JsonRpcClient.send_message(nil, "group:group-1", "reply",
+               endpoint: "http://signal.test/api/v1/rpc",
+               reply_to_id: "10",
+               quote_author: "+15555550100",
+               req_options: request_options(adapter)
+             )
+
+    assert_received {:rpc_send_body, body}
+    assert body["params"]["quoteTimestamp"] == "10"
+    assert body["params"]["quoteAuthor"] == "+15555550100"
+    refute Map.has_key?(body["params"], "quoteMessage")
 
     assert {:ok, _} =
              JsonRpcClient.send_message(nil, "+15555550100", "reply",
@@ -201,6 +216,23 @@ defmodule Jido.Chat.Signal.Transport.JsonRpcClientTest do
 
     assert_received {:rpc_send_body, body}
     assert body["params"]["quoteMessage"] == "parent"
+  end
+
+  test "lists groups through the JSON-RPC daemon" do
+    test_pid = self()
+
+    adapter = fn request ->
+      send(test_pid, {:rpc_body, Jason.decode!(request.body)})
+      {request, %{Req.Response.json(%{"result" => [%{"id" => "g1", "name" => "Team"}]}) | status: 200}}
+    end
+
+    assert {:ok, [%{"id" => "g1", "name" => "Team"}]} =
+             JsonRpcClient.list_groups("+15555550101",
+               endpoint: "http://signal.test/api/v1/rpc",
+               req_options: request_options(adapter)
+             )
+
+    assert_received {:rpc_body, %{"method" => "listGroups", "params" => %{"account" => "+15555550101"}}}
   end
 
   test "normalizes nil and single receive results with string limits" do

@@ -1,20 +1,29 @@
 defmodule Jido.Chat.X.Operations do
   @moduledoc false
 
+  import Jido.Chat.X.Fields
+
   alias Jido.Chat.{Client, Signal}
-  alias Jido.Chat.X.Adapter
+  alias Jido.Chat.X.{Adapter, Media}
+  alias Jido.Chat.X.Transport.XdkClient
 
   @doc false
-  @spec invoke(atom(), Client.t(), Jido.Signal.t(), keyword()) :: {:ok, map()} | {:error, term()}
+  @spec invoke(atom(), Client.t() | term(), map(), keyword()) :: {:ok, map()} | {:error, term()}
   def invoke(operation, %Client{adapter: Adapter} = client, signal, opts) do
-    call(operation, client, signal.data, Keyword.merge(client.config, opts))
+    opts = Keyword.merge(client.config, opts)
+
+    if client.transport == XdkClient and not Keyword.has_key?(opts, :xdk_client) do
+      {:error, {:not_attempted, :missing_xdk_client}}
+    else
+      operation |> call(client, signal.data, opts) |> classify()
+    end
   end
 
   def invoke(_, _, _, _), do: {:error, {:not_attempted, :unsupported}}
 
   defp call(:send_message, client, data, opts) do
     with {:ok, raw} <- send_text(client, data["room_id"], data["text"], opts) do
-      message(raw, data["room_id"], "sent")
+      message(raw, data["room_id"], "sent", client.id)
     end
   end
 
@@ -25,20 +34,20 @@ defmodule Jido.Chat.X.Operations do
   end
 
   defp call(:fetch_message, client, data, opts) do
-    with {:ok, raw} <- client.transport.fetch_dm_event(data["message_id"], opts) do
-      raw |> field("data") |> then(&message(&1 || raw, data["room_id"], "received"))
+    with {:ok, raw} <- client.transport.fetch_dm_event(data["message_id"], opts),
+         {:ok, message} <- message(raw, data["room_id"], "received", client.id) do
+      in_room(message, data["room_id"])
     end
   end
 
   defp call(:fetch_messages, client, data, opts) do
     room_id = data["room_id"]
-    conversation_id = String.replace_prefix(room_id, "conversation:", "")
     query = Keyword.merge(opts, limit: data["limit"], cursor: data["cursor"])
 
-    with {:ok, raw} <- client.transport.fetch_conversation_messages(conversation_id, query),
-         events when is_list(events) <- field(raw, "data") || raw,
-         {:ok, messages} <- map_messages(events, room_id) do
-      next_cursor = field(field(raw, "meta"), "next_token")
+    with {:ok, raw} <- fetch_history(client, room_id, query),
+         events when is_list(events) <- page_events(raw),
+         {:ok, messages} <- map_messages(events, room_id, client.id, Media.includes(raw)) do
+      next_cursor = path(raw, ["meta", "next_token"])
 
       {:ok, %{"messages" => messages, "next_cursor" => next_cursor, "complete" => is_nil(next_cursor)}}
     else
@@ -52,16 +61,78 @@ defmodule Jido.Chat.X.Operations do
 
   defp call(_, _, _, _), do: {:error, {:not_attempted, :unsupported}}
 
+  # Map XDK errors to the Chat outcome classes. X answered a rejected request;
+  # a timeout or a server error may follow a send, so its outcome is unknown;
+  # a connection that never opened was not attempted.
+  defp classify({:error, %{__struct__: Xdk.Errors.RateLimitError} = error}) do
+    hints =
+      case Map.get(error, :retry_after_ms) do
+        ms when is_integer(ms) and ms >= 0 -> %{retry_after_ms: ms}
+        _ -> %{}
+      end
+
+    {:error, {:rejected, :rate_limited, hints}}
+  end
+
+  defp classify({:error, %{__struct__: Xdk.Errors.ApiError, status: status}}) do
+    case status do
+      401 -> {:error, {:rejected, :unauthorized}}
+      403 -> {:error, {:rejected, :forbidden}}
+      404 -> {:error, {:rejected, :not_found}}
+      429 -> {:error, {:rejected, :rate_limited, %{}}}
+      status when is_integer(status) and status in 400..499 -> {:error, {:rejected, :provider_failure}}
+      _ -> {:error, {:unknown, :provider_failure, %{}}}
+    end
+  end
+
+  defp classify({:error, %{__struct__: Xdk.Errors.TransportError, reason: reason}}) do
+    case transport_reason(reason) do
+      :timeout ->
+        {:error, {:unknown, :timeout, %{}}}
+
+      reason when reason in [:econnrefused, :nxdomain, :ehostunreach, :enetunreach] ->
+        {:error, {:not_attempted, reason}}
+
+      _ ->
+        {:error, {:unknown, :provider_failure, %{}}}
+    end
+  end
+
+  defp classify({:error, %{__struct__: Xdk.Errors.DecodeError}}), do: {:error, :invalid_provider_result}
+  defp classify(result), do: result
+
+  defp transport_reason(%{reason: reason}), do: transport_reason(reason)
+  defp transport_reason(reason), do: reason
+
   defp send_text(client, "conversation:" <> conversation_id, text, opts),
     do: client.transport.send_conversation_message(conversation_id, text, opts)
 
   defp send_text(client, participant_id, text, opts),
     do: client.transport.send_dm(participant_id, text, opts)
 
-  defp map_messages(events, room_id) do
+  defp fetch_history(client, "conversation:" <> conversation_id, query),
+    do: client.transport.fetch_conversation_messages(conversation_id, query)
+
+  defp fetch_history(client, participant_id, query),
+    do: client.transport.fetch_participant_messages(participant_id, query)
+
+  # X omits "data" from an empty page and returns only "meta".
+  defp page_events(raw) when is_list(raw), do: raw
+
+  defp page_events(raw) do
+    case field(raw, "data") do
+      nil -> if is_map(field(raw, "meta")), do: []
+      events -> events
+    end
+  end
+
+  # A conversation history also lists participant join and leave events.
+  defp map_messages(events, room_id, client_id, includes) do
     result =
-      Enum.reduce_while(events, {:ok, []}, fn event, {:ok, acc} ->
-        case message(event, room_id, "received") do
+      events
+      |> Enum.reject(&(is_map(&1) and field(&1, "event_type") not in [nil, "MessageCreate"]))
+      |> Enum.reduce_while({:ok, []}, fn event, {:ok, acc} ->
+        case message(event, room_id, "received", client_id, includes) do
           {:ok, value} -> {:cont, {:ok, [value | acc]}}
           error -> {:halt, error}
         end
@@ -73,26 +144,37 @@ defmodule Jido.Chat.X.Operations do
     end
   end
 
-  defp message(raw, requested_room, status) when is_map(raw) do
+  defp in_room(%{"thread_id" => conversation_id}, "conversation:" <> room_conversation)
+       when conversation_id != room_conversation,
+       do: {:error, {:rejected, :not_found}}
+
+  defp in_room(message, _room_id), do: {:ok, message}
+
+  defp message(raw, requested_room, status, client_id),
+    do: message(raw, requested_room, status, client_id, Media.includes(raw))
+
+  defp message(raw, requested_room, status, client_id, includes) when is_map(raw) do
     raw = if is_map(field(raw, "data")), do: field(raw, "data"), else: raw
-    id = identifier(field(raw, "dm_event_id") || field(raw, "id"))
-    conversation = identifier(field(raw, "dm_conversation_id") || field(raw, "conversation_id"))
-    room_id = requested_room
+    media = Media.items(client_id, raw, includes)
 
     result =
-      %{"id" => id, "room_id" => room_id, "status" => status}
+      %{"id" => event_id(raw), "room_id" => requested_room, "status" => status}
       |> optional(
         "text",
-        field(raw, "text") || get_in(raw, ["message_create", "message_data", "text"])
+        field(raw, "text") || path(raw, ["message_create", "message_data", "text"])
       )
       |> optional(
         "sender",
-        actor(field(raw, "sender_id") || get_in(raw, ["message_create", "sender_id"]))
+        actor(identifier(field(raw, "sender_id") || path(raw, ["message_create", "sender_id"])))
       )
-      |> optional("thread_id", conversation)
+      |> optional(
+        "thread_id",
+        identifier(field(raw, "dm_conversation_id") || field(raw, "conversation_id"))
+      )
+      |> optional("media", if(media != [], do: media))
       |> optional(
         "timestamp",
-        timestamp(field(raw, "created_at") || field(raw, "created_timestamp"))
+        identifier(field(raw, "created_at") || field(raw, "created_timestamp"))
       )
 
     case Zoi.parse(Signal.Schemas.result(:message), result) do
@@ -101,25 +183,8 @@ defmodule Jido.Chat.X.Operations do
     end
   end
 
-  defp message(_, _, _), do: {:error, :invalid_provider_result}
+  defp message(_, _, _, _, _), do: {:error, :invalid_provider_result}
 
   defp actor(nil), do: nil
-  defp actor(id), do: %{"id" => identifier(id)}
-  defp timestamp(nil), do: nil
-  defp timestamp(value) when is_binary(value), do: value
-  defp timestamp(value), do: to_string(value)
-  defp identifier(nil), do: nil
-  defp identifier(value), do: to_string(value)
-  defp optional(map, _, nil), do: map
-  defp optional(map, key, value), do: Map.put(map, key, value)
-
-  defp field(map, key) when is_map(map) do
-    Map.get(map, key) ||
-      Enum.find_value(map, fn
-        {atom, value} when is_atom(atom) -> if Atom.to_string(atom) == key, do: value
-        _ -> nil
-      end)
-  end
-
-  defp field(_, _), do: nil
+  defp actor(id), do: %{"id" => id}
 end

@@ -31,6 +31,12 @@ defmodule Jido.Chat.Telegram.SourceTest do
     }
   end
 
+  test "polls every 1000 ms unless the source interval option overrides it" do
+    assert Source.mode() == :poll
+    assert Source.poll_interval([]) == 1_000
+    assert Source.poll_interval(interval: 2_000) == 2_000
+  end
+
   test "reads typed facts through FetchUpdates and returns the next cursor" do
     c = client(updates: [update(10), update(11, "edited_message")])
     assert {:ok, signals, 12} = Source.read(c, 10, limit: 20)

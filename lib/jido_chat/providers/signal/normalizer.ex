@@ -14,12 +14,11 @@ defmodule Jido.Chat.Signal.Normalizer do
     items = if is_list(input), do: input, else: [input]
     delivery_id = "signal:" <> digest({client.id, Enum.map(items, &provider_identity/1)})
 
+    # Malformed provider items become NormalizationFailed facts below. There is
+    # no catch-all: an exception here is an adapter defect, which
+    # Jido.Chat.normalize/3 reports as :adapter_failure.
     with {:ok, signals} <- facts(client, delivery_id, items),
          do: Delivery.new(client, delivery_id, signals)
-  rescue
-    _ -> Policy.error(:invalid_delivery)
-  catch
-    _, _ -> Policy.error(:invalid_delivery)
   end
 
   def normalize(_, _), do: Policy.error(:invalid_delivery)
@@ -81,11 +80,22 @@ defmodule Jido.Chat.Signal.Normalizer do
         |> optional("reply_to_id", quote_id(data["quote"]))
         |> optional("timestamp", timestamp(stamp))
 
-      signal(client, MessageReceived, room, fields)
+      client |> signal(MessageReceived, room, fields) |> within_signal_limits()
     else
       result -> result
     end
   end
+
+  # signal-cli receive is destructive, so an oversized or unsafe message is
+  # one failed item rather than a reason to drop the whole batch.
+  defp within_signal_limits({:ok, signal}) do
+    case Policy.validate(signal) do
+      {:ok, _} -> {:ok, signal}
+      {:error, _} -> :invalid
+    end
+  end
+
+  defp within_signal_limits(error), do: error
 
   defp failure(client, delivery_id, item, index) do
     data = %{
@@ -104,20 +114,22 @@ defmodule Jido.Chat.Signal.Normalizer do
     definition.new(data, source: client.source, subject: subject)
   end
 
-  defp envelope(%{"envelope" => envelope}) when is_map(envelope), do: {:ok, envelope}
-
-  defp envelope(%{"params" => %{"envelope" => envelope}}) when is_map(envelope),
+  defp envelope(%{"envelope" => envelope}) when is_map(envelope) and not is_struct(envelope),
     do: {:ok, envelope}
 
+  defp envelope(%{"params" => %{"envelope" => envelope}})
+       when is_map(envelope) and not is_struct(envelope),
+       do: {:ok, envelope}
+
   defp envelope(%{"params" => %{"result" => %{"envelope" => envelope}}})
-       when is_map(envelope),
+       when is_map(envelope) and not is_struct(envelope),
        do: {:ok, envelope}
 
   defp envelope(_), do: :invalid
 
   defp data_message(envelope) do
     data = envelope["dataMessage"] || nested(envelope["syncMessage"], "sentMessage")
-    if is_map(data), do: {:ok, data}, else: :invalid
+    if plain_map?(data), do: {:ok, data}, else: :invalid
   end
 
   defp message_identity(envelope, data) do
@@ -135,9 +147,10 @@ defmodule Jido.Chat.Signal.Normalizer do
     text = data["message"] || ""
     attachments = data["attachments"] || []
 
-    if is_binary(text) and is_list(attachments) and (String.trim(text) != "" or attachments != []),
-      do: {:ok, text, attachments},
-      else: :invalid
+    if is_binary(text) and is_list(attachments) and Enum.all?(attachments, &plain_map?/1) and
+         (String.trim(text) != "" or attachments != []),
+       do: {:ok, text, attachments},
+       else: :invalid
   end
 
   defp conversation(_, _, group, _) when is_binary(group) and group != "", do: "group:" <> group
@@ -210,12 +223,13 @@ defmodule Jido.Chat.Signal.Normalizer do
 
   defp item_identity(item), do: "signal:item:" <> digest({provider_identity(item), :message, 0})
   defp sent_message?(envelope), do: is_map(nested(envelope["syncMessage"], "sentMessage"))
-  defp nested(map, key) when is_map(map), do: map[key]
+  defp nested(map, key) when is_map(map) and not is_struct(map), do: map[key]
   defp nested(_, _), do: nil
+  defp plain_map?(value), do: is_map(value) and not is_struct(value)
   defp present?(value), do: is_binary(value) and value != ""
   defp valid_stamp?(value), do: is_integer(value) or present?(value)
 
-  defp quote_id(value) when is_map(value),
+  defp quote_id(value) when is_map(value) and not is_struct(value),
     do: identifier(value["id"] || value["timestamp"] || value["quoteTimestamp"])
 
   defp quote_id(_), do: nil
@@ -244,8 +258,10 @@ defmodule Jido.Chat.Signal.Normalizer do
   defp canonical(%_{} = value), do: value |> Map.from_struct() |> canonical()
 
   defp canonical(value) when is_map(value),
-    do: value |> Enum.map(fn {key, item} -> {to_string(key), canonical(item)} end) |> Enum.sort()
+    do: value |> Enum.map(fn {key, item} -> {canonical_key(key), canonical(item)} end) |> Enum.sort()
 
   defp canonical(value) when is_list(value), do: Enum.map(value, &canonical/1)
   defp canonical(value), do: value
+  defp canonical_key(key) when is_atom(key) or is_binary(key), do: to_string(key)
+  defp canonical_key(key), do: canonical(key)
 end

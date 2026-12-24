@@ -52,6 +52,9 @@ defmodule Jido.Chat.X.AdapterTest do
         :atom_keys ->
           {:ok, %{data: %{id: id, sender_id: "u1", text: "hello", created_at: 1_777_237_605_160}}}
 
+        :other_conversation ->
+          {:ok, %{"data" => Map.put(event(id), "dm_conversation_id", "c2")}}
+
         _ ->
           {:ok, %{"data" => event(id)}}
       end
@@ -65,9 +68,20 @@ defmodule Jido.Chat.X.AdapterTest do
         :invalid -> {:ok, :invalid}
         :mixed -> {:ok, %{"data" => [event("m1"), :invalid]}}
         :complete -> {:ok, %{"data" => [event("m1")], "meta" => %{}}}
+        :empty -> {:ok, %{"meta" => %{"result_count" => 0}}}
+        :with_join -> {:ok, %{"data" => [participants_join(), event("m1")], "meta" => %{}}}
         _ -> {:ok, %{"data" => [event("m1"), event("m2")], "meta" => %{"next_token" => "next"}}}
       end
     end
+
+    @impl true
+    def fetch_participant_messages(id, opts) do
+      observe(opts, {:fetch_participant_messages, id})
+      {:ok, %{"data" => [event("m1")], "meta" => %{}}}
+    end
+
+    defp participants_join,
+      do: %{"id" => "j1", "event_type" => "ParticipantsJoin", "dm_conversation_id" => "c1"}
 
     defp observe(opts, event) do
       if observer = opts[:observer], do: send(observer, {:x_transport, event, opts})
@@ -89,13 +103,22 @@ defmodule Jido.Chat.X.AdapterTest do
   end
 
   test "executes the native message lifecycle through public Chat Actions", %{client: client} do
+    client = %{client | config: [observer: self()]}
+
     assert {:ok, sent} = Jido.Chat.send_text(client, "u1", "hello")
-    assert sent.data["result"]["id"] == "m1"
+
+    assert %{"id" => "m1", "room_id" => "u1", "status" => "sent", "thread_id" => "c1"} =
+             sent.data["result"]
+
+    assert_receive {:x_transport, {:send_dm, "u1", "hello"}, _}
 
     assert {:ok, conversation_sent} =
              Jido.Chat.send_text(client, "conversation:c1", "hello again")
 
-    assert conversation_sent.data["result"]["id"] == "m2"
+    assert %{"id" => "m2", "room_id" => "conversation:c1", "status" => "sent"} =
+             conversation_sent.data["result"]
+
+    assert_receive {:x_transport, {:send_conversation_message, "c1", "hello again"}, _}
 
     assert {:ok, request} =
              Policy.new(FetchMessages, %{
@@ -108,8 +131,33 @@ defmodule Jido.Chat.X.AdapterTest do
     assert Enum.map(page.data["result"]["messages"], & &1["id"]) == ["m1", "m2"]
     assert page.data["result"]["next_cursor"] == "next"
 
-    assert {:ok, deleted} = Jido.Chat.delete_message(client, "conversation:c1", "m1")
+    assert {:ok, deleted} = Jido.Chat.delete_message(client, "conversation:c1", "m2")
     assert deleted.data["result"] == %{"acknowledged" => true}
+    assert_receive {:x_transport, {:delete, "m2"}, _}
+  end
+
+  @tag requirement: "native operations reach X and unsupported operations are not attempted"
+  test "reports every native operation as implemented and the rest as not attempted",
+       %{client: client} do
+    assert Adapter.capabilities()
+           |> Enum.filter(&(elem(&1, 1) == :native))
+           |> Enum.map(&elem(&1, 0))
+           |> Enum.sort() ==
+             [:delete_message, :fetch_message, :fetch_messages, :open_dm, :send_message]
+
+    requests = %{
+      send_message: %{"room_id" => "u1", "text" => "hello"},
+      delete_message: %{"message_id" => "m1"},
+      fetch_message: %{"room_id" => "conversation:c1", "message_id" => "m1"},
+      fetch_messages: %{"room_id" => "conversation:c1"},
+      open_dm: %{"user_id" => "u1"}
+    }
+
+    for {operation, data} <- requests do
+      assert {:ok, _} = Operations.invoke(operation, client, %{data: data}, [])
+    end
+
+    assert :ok = assert_unsupported_operations(client)
   end
 
   test "keeps adapter config local and allows per-call overrides", %{client: client} do
@@ -145,6 +193,72 @@ defmodule Jido.Chat.X.AdapterTest do
     assert {:ok, complete} = Jido.Chat.execute(complete_client, request)
     assert complete.data["result"]["complete"]
     assert complete.data["result"]["next_cursor"] == nil
+
+    next_page =
+      Policy.new!(FetchMessages, %{
+        "client_id" => client.id,
+        "request_id" => "x:history-2",
+        "room_id" => "conversation:c1",
+        "cursor" => "next",
+        "limit" => 10
+      })
+
+    assert {:ok, _page} = Jido.Chat.execute(client, next_page)
+    assert_receive {:x_transport, {:fetch_messages, "c1"}, opts}
+    assert opts[:cursor] == "next"
+    assert opts[:limit] == 10
+  end
+
+  @tag requirement: "every room form can read its history"
+  test "fetches participant room history from the participant endpoint", %{client: client} do
+    client = %{client | config: [observer: self()]}
+    data = %{"room_id" => "u1"}
+
+    assert {:ok, %{"messages" => [%{"id" => "m1", "room_id" => "u1"}], "complete" => true}} =
+             Operations.invoke(:fetch_messages, client, %{data: data}, [])
+
+    assert_receive {:x_transport, {:fetch_participant_messages, "u1"}, _}
+    refute_received {:x_transport, {:fetch_messages, _}, _}
+  end
+
+  test "returns an empty complete page when X omits the data field", %{client: client} do
+    page = %{data: %{"room_id" => "conversation:c1"}}
+
+    assert {:ok, %{"messages" => [], "next_cursor" => nil, "complete" => true}} =
+             Operations.invoke(
+               :fetch_messages,
+               %{client | config: [provider_result: :empty]},
+               page,
+               []
+             )
+  end
+
+  test "skips participant join and leave events in history", %{client: client} do
+    page = %{data: %{"room_id" => "conversation:c1"}}
+
+    assert {:ok, %{"messages" => [%{"id" => "m1", "text" => "hello"}]}} =
+             Operations.invoke(
+               :fetch_messages,
+               %{client | config: [provider_result: :with_join]},
+               page,
+               []
+             )
+  end
+
+  test "rejects a fetched message from another conversation", %{client: client} do
+    fetch = %{data: %{"room_id" => "conversation:c1", "message_id" => "m9"}}
+    client = %{client | config: [provider_result: :other_conversation]}
+
+    assert {:error, {:rejected, :not_found}} =
+             Operations.invoke(:fetch_message, client, fetch, [])
+
+    assert {:ok, %{"id" => "m9", "room_id" => "u2", "thread_id" => "c2"}} =
+             Operations.invoke(
+               :fetch_message,
+               client,
+               %{data: %{"room_id" => "u2", "message_id" => "m9"}},
+               []
+             )
   end
 
   test "fetches one message through a typed request", %{client: client} do
@@ -169,8 +283,44 @@ defmodule Jido.Chat.X.AdapterTest do
     assert [signal] = first.signals
     assert signal.type == "jido.chat.message.received"
     assert signal.data["room_id"] == "conversation:c1"
+    assert signal.data["sender"] == %{"id" => "u1"}
+    assert signal.data["thread_id"] == "c1"
+    assert signal.data["timestamp"] == "1777237605160"
     assert first.id == second.id
     assert signal.data["item_id"] == hd(second.signals).data["item_id"]
+
+    assert {:ok, other} =
+             Jido.Chat.normalize(client, %{"direct_message_events" => [dm_event("m2", "hello")]})
+
+    refute other.id == first.id
+    refute hd(other.signals).data["item_id"] == signal.data["item_id"]
+  end
+
+  @tag requirement: "one bad webhook item does not drop the other items"
+  test "keeps valid items when another item is malformed or rejected", %{client: client} do
+    valid = dm_event("m1", "first")
+    malformed = %{"type" => "message_create", "id" => "m2", "message_create" => "oops"}
+    rejected = put_in(dm_event("m3", "third")["message_create"]["message_data"]["text"], 123)
+
+    assert {:ok, delivery} = Jido.Chat.normalize(client, [valid, malformed, rejected])
+    assert [received, malformed_item, rejected_item] = delivery.signals
+    assert received.data["message_id"] == "m1"
+    assert %{"code" => "invalid_item", "item_index" => 1} = malformed_item.data
+    assert %{"code" => "invalid_item", "item_index" => 2} = rejected_item.data
+  end
+
+  test "normalizes atom-keyed events like string-keyed events", %{client: client} do
+    event = %{
+      type: "message_create",
+      id: "m1",
+      dm_conversation_id: "c1",
+      message_create: %{sender_id: "u1", message_data: %{text: "hi"}}
+    }
+
+    assert {:ok, delivery} = Jido.Chat.normalize(client, event)
+    assert [signal] = delivery.signals
+    assert signal.type == "jido.chat.message.received"
+    assert %{"sender" => %{"id" => "u1"}, "text" => "hi"} = signal.data
   end
 
   test "keeps batch order and reports invalid and unsupported items", %{client: client} do

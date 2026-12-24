@@ -36,6 +36,42 @@ defmodule Jido.Chat.Signal.SourceTest do
   defmodule UnsupportedReceiver do
   end
 
+  defmodule LimitReceiver do
+    def receive_messages(_account, opts),
+      do: {:ok, Enum.map(opts[:batch], fn {stamp, text} -> message(stamp, text) end)}
+
+    def message(stamp, text) do
+      %{
+        "envelope" => %{
+          "sourceNumber" => "+15555550100",
+          "timestamp" => stamp,
+          "dataMessage" => %{"timestamp" => stamp, "message" => text}
+        }
+      }
+    end
+  end
+
+  test "a destructive receive batch that hits a limit keeps every message" do
+    client = Client.new!(Adapter, id: "signal-source-limits")
+
+    # One oversized message fails alone and the message that fits is kept.
+    batch = [{1, "fits"}, {2, String.duplicate("x", 300_000)}]
+    assert {:ok, [kept, failed], cursor} = Source.read(client, "cursor-2", receiver: LimitReceiver, batch: batch)
+    assert kept.data["text"] == "fits"
+    assert failed.type == "jido.chat.normalization.failed"
+    assert is_binary(cursor) and cursor != "cursor-2"
+
+    # Batches beyond the delivery count or size limits are read in smaller deliveries.
+    for batch <- [
+          Enum.map(1..101, &{&1, "m#{&1}"}),
+          Enum.map(1..6, &{&1, String.duplicate("y", 200_000)})
+        ] do
+      assert {:ok, signals, _cursor} = Source.read(client, nil, receiver: LimitReceiver, batch: batch)
+      assert Enum.map(signals, & &1.data["message_id"]) == Enum.map(batch, &to_string(elem(&1, 0)))
+      assert Enum.all?(signals, &(&1.type == "jido.chat.message.received"))
+    end
+  end
+
   test "reads receive batches through the shared Sensor source contract" do
     client =
       Client.new!(Adapter,
@@ -67,6 +103,36 @@ defmodule Jido.Chat.Signal.SourceTest do
                %{client | config: Keyword.put(client.config, :config_path, "/other")},
                []
              )
+  end
+
+  test "loads a receiver module before checking its receive support" do
+    beam_dir =
+      Path.join(System.tmp_dir!(), "jido_signal_beams_#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(beam_dir)
+    on_exit(fn -> File.rm_rf(beam_dir) end)
+
+    module =
+      :"Elixir.Jido.Chat.Signal.SourceTest.UnloadedReceiver#{System.unique_integer([:positive])}"
+
+    [{^module, beam}] =
+      Code.compile_quoted(
+        quote do
+          defmodule unquote(module) do
+            def receive_messages(_account, _opts), do: {:ok, []}
+          end
+        end
+      )
+
+    File.write!(Path.join(beam_dir, "#{module}.beam"), beam)
+    :code.purge(module)
+    :code.delete(module)
+    true = Code.prepend_path(beam_dir)
+    on_exit(fn -> Code.delete_path(beam_dir) end)
+    refute :code.is_loaded(module)
+
+    client = Client.new!(Adapter, id: "signal-source-unloaded")
+    assert {:ok, [], nil} = Source.read(client, nil, receiver: module)
   end
 
   test "keeps an empty cursor and reports receive boundary errors" do

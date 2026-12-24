@@ -121,6 +121,51 @@ defmodule Jido.Chat.Telegram.APIHardeningTest do
     end
   end
 
+  test "a provider timeout is an unknown outcome because the request may have been sent" do
+    for reason <- [
+          :timeout,
+          %Req.TransportError{reason: :timeout},
+          %ExGram.Error{code: %Req.TransportError{reason: :timeout}},
+          %ExGram.Error{code: :timeout}
+        ] do
+      assert {:error, %Chat.Error{code: :timeout, signal: failed}} =
+               execute(Telegram.GetMe, %{}, {:error, reason})
+
+      assert failed.data["outcome"] == "unknown"
+      assert_receive {:wire, "getMe", %{}}
+    end
+  end
+
+  test "the ExGram transport ends a stalled request at the configured receive timeout" do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])
+    {:ok, port} = :inet.port(listener)
+
+    # Accept the connection and never answer.
+    server =
+      Task.async(fn ->
+        {:ok, socket} = :gen_tcp.accept(listener, 10_000)
+        receive do: (:stop -> :gen_tcp.close(socket))
+      end)
+
+    client =
+      Chat.Client.new!(Telegram.Adapter,
+        id: "telegram",
+        credentials: %{token: "token"},
+        config: [base_url: "http://127.0.0.1:#{port}", receive_timeout: 200]
+      )
+
+    try do
+      assert {:error, %Chat.Error{code: :timeout, signal: failed}} =
+               Chat.send_text(client, "123", "hello", timeout: 30_000)
+
+      assert failed.data["outcome"] == "unknown"
+    after
+      send(server.pid, :stop)
+      Task.shutdown(server, :brutal_kill)
+      :gen_tcp.close(listener)
+    end
+  end
+
   test "OpenDm verifies an existing private destination and rejects other rooms" do
     assert {:ok, result} = execute(Chat.OpenDm, %{"user_id" => "123"}, {:ok, %{"id" => 123, "type" => "private"}})
     assert result.data["result"] == %{"id" => "123", "kind" => "direct"}

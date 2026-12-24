@@ -212,6 +212,32 @@ defmodule Jido.Chat.Telegram.Transport.ExGramClientTest do
     assert Keyword.get(opts, :message_id) == 7
   end
 
+  test "call/4 sends Telegram topic IDs as integers without changing the reply target" do
+    for topic_id <- ["43", 43] do
+      payload = %{
+        "chat_id" => -1001,
+        "text" => "answer",
+        "message_thread_id" => topic_id,
+        "reply_to_message_id" => "777"
+      }
+
+      assert {:ok, _} = ExGramClient.call("abc", "sendMessage", payload, ex_gram_module: MockExGram)
+      assert_received {:send_message, -1001, "answer", opts}
+      assert opts[:message_thread_id] === 43
+      assert opts[:reply_parameters] == %ExGram.Model.ReplyParameters{message_id: 777}
+    end
+  end
+
+  test "call/4 rejects a malformed topic ID before sending the message" do
+    payload = %{"chat_id" => -1001, "text" => "answer", "message_thread_id" => "43x"}
+
+    assert {:error, %ExGram.Error{message: message}} =
+             ExGramClient.call("abc", "sendMessage", payload, ex_gram_adapter: MockHttpAdapter)
+
+    assert message =~ "message_thread_id"
+    refute_received {:http_request, _, _, _, _}
+  end
+
   test "call/4 dispatches deleteMessage via ExGram" do
     assert {:ok, true} =
              ExGramClient.call(

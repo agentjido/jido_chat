@@ -17,6 +17,7 @@
         "text": "Hello",
         "date": 100,
         "message_thread_id": 8,
+        "is_topic_message": true,
         "reply_to_message": {
           "message_id": 6,
           "text": "Earlier",
@@ -154,7 +155,8 @@
           },
           "text": "Hello",
           "date": 100,
-          "message_thread_id": 8
+          "message_thread_id": 8,
+          "is_topic_message": true
         }
       }
     },

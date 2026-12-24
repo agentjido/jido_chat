@@ -295,6 +295,9 @@ defmodule Jido.Chat.X.LiveFixture do
     @impl true
     def fetch_conversation_messages(_, _), do: {:error, {:not_attempted, :outside_test_scope}}
 
+    @impl true
+    def fetch_participant_messages(_, _), do: {:error, {:not_attempted, :outside_test_scope}}
+
     defp observed(opts, kind, witness, call) do
       stop = Keyword.fetch!(opts, :live_stop)
 

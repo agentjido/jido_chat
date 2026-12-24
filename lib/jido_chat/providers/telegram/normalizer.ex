@@ -101,12 +101,12 @@ defmodule Jido.Chat.Telegram.Normalizer do
     message_id = message |> field("message_id") |> identifier()
     sender = sender(field(message, "from") || field(message, "sender_chat") || channel_sender(message), context.client)
     text = field(message, "text") || field(message, "caption") || ""
-    thread = message |> field("message_thread_id") |> identifier()
+    thread = topic_id(message)
     service = field(message, "new_chat_members") || field(message, "left_chat_member")
 
     cond do
       topic_service?(message) ->
-        topic_event(context, message, id, room, thread)
+        topic_event(context, message, id, room, message |> field("message_thread_id") |> identifier())
 
       service ->
         service_members(context, message, id, room)
@@ -114,7 +114,8 @@ defmodule Jido.Chat.Telegram.Normalizer do
       true ->
         with true <- is_binary(room) and is_binary(message_id),
              subject <- Identity.conversation_subject(context.client.id, room),
-             {:ok, media} <- media(context, message) do
+             {:ok, media} <- media(context, message),
+             {:ok, reply_context} <- reply_context(context, field(message, "reply_to_message")) do
           base = %{
             "room_id" => room,
             "message_id" => message_id,
@@ -137,7 +138,7 @@ defmodule Jido.Chat.Telegram.Normalizer do
               |> Map.put("conversation_kind", conversation_kind(message |> field("chat") |> field("type")))
               |> optional("conversation_name", message |> field("chat") |> field("title"))
               |> optional("reply_to_id", message |> field("reply_to_message") |> field("message_id") |> identifier())
-              |> optional("reply_context", reply_context(field(message, "reply_to_message"), context.client))
+              |> optional("reply_context", reply_context)
               |> Map.merge(mentions(message, context.client))
             end
 
@@ -190,13 +191,21 @@ defmodule Jido.Chat.Telegram.Normalizer do
       "value" => field(payload, "data"),
       "actor_id" => payload |> field("from") |> field("id") |> identifier(),
       "message_id" => message |> field("message_id") |> identifier(),
-      "thread_id" => message |> field("message_thread_id") |> identifier()
+      "thread_id" => topic_id(message)
     }
 
     build(context, ActionReceived, id <> ":callback_query", data)
   end
 
   defp map_item(_context, _kind, _payload, _id), do: Policy.error(:invalid_delivery)
+
+  # Telegram also sets message_thread_id on an ordinary reply, where it names
+  # the replied-to message. Only a message flagged as a topic message belongs
+  # to a forum topic.
+  defp topic_id(message) do
+    if field(message, "is_topic_message") == true,
+      do: message |> field("message_thread_id") |> identifier()
+  end
 
   defp topic_service?(message) do
     Enum.any?(
@@ -298,8 +307,8 @@ defmodule Jido.Chat.Telegram.Normalizer do
     entries = [
       {"image", photo, "image/jpeg"},
       {"video", field(message, "animation"), "video/mp4"},
-      {"audio", field(message, "audio"), nil},
-      {"audio", field(message, "voice"), "audio/ogg"},
+      {{"audio", "audio_file"}, field(message, "audio"), nil},
+      {{"audio", "voice_note"}, field(message, "voice"), "audio/ogg"},
       {"video", field(message, "video"), nil},
       {"video", field(message, "video_note"), "video/mp4"},
       {"file", field(message, "document"), nil}
@@ -331,6 +340,7 @@ defmodule Jido.Chat.Telegram.Normalizer do
 
     Enum.reduce_while(entries, {:ok, []}, fn
       {kind, value, default}, {:ok, acc} ->
+        {kind, audio_role} = if is_tuple(kind), do: kind, else: {kind, nil}
         mime = media_type(field(value, "mime_type"), default)
         kind = media_kind(kind, mime)
 
@@ -344,6 +354,7 @@ defmodule Jido.Chat.Telegram.Normalizer do
             |> optional("width", field(value, "width") || field(value, "length"))
             |> optional("height", field(value, "height") || field(value, "length"))
             |> optional("duration", field(value, "duration"))
+            |> optional("audio_role", audio_role)
             |> sticker_metadata(value)
 
           {:cont, {:ok, acc ++ [item]}}
@@ -446,15 +457,21 @@ defmodule Jido.Chat.Telegram.Normalizer do
 
   defp utf16_slice(_text, _offset, _length), do: nil
 
-  defp reply_context(nil, _binding), do: nil
+  defp reply_context(_context, nil), do: {:ok, nil}
 
-  defp reply_context(message, client) do
-    %{
-      "message_id" => identifier(field(message, "message_id")),
-      "text" => field(message, "text") || field(message, "caption"),
-      "sender" => sender(field(message, "from") || field(message, "sender_chat"), client)
-    }
-    |> select_present()
+  # The quoted message's media stays in the reply context, separate from the
+  # media of the reply itself.
+  defp reply_context(context, message) do
+    with {:ok, media} <- media(context, message) do
+      {:ok,
+       %{
+         "message_id" => identifier(field(message, "message_id")),
+         "text" => field(message, "text") || field(message, "caption"),
+         "sender" => sender(field(message, "from") || field(message, "sender_chat"), context.client),
+         "media" => if(media != [], do: media)
+       }
+       |> select_present()}
+    end
   end
 
   defp sender(nil, _binding), do: nil
