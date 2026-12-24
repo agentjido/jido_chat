@@ -82,6 +82,12 @@ defmodule Jido.Chat.Telegram.Operations do
     end
   end
 
+  # A timeout can arrive after Telegram received the request, so the outcome
+  # is unknown rather than rejected.
+  def classify({:error, :timeout}), do: {:error, {:unknown, :timeout, %{}}}
+  def classify({:error, %{__struct__: ExGram.Error, code: :timeout}}), do: classify({:error, :timeout})
+  def classify({:error, %{__struct__: ExGram.Error, code: %{reason: :timeout}}}), do: classify({:error, :timeout})
+  def classify({:error, %{__struct__: _, reason: :timeout}}), do: classify({:error, :timeout})
   def classify(result), do: result
 
   defp call(:send_message, client, data, opts) do

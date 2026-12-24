@@ -19,6 +19,9 @@ defmodule Jido.Chat.Telegram.Transport.ExGramClient do
 
   alias Jido.Chat.Telegram.ExGramAdapter
 
+  # Matches the ExGramAdapter default, so file downloads also end.
+  @receive_timeout 60_000
+
   @adapter_opt_keys [
     :url,
     :base_url,
@@ -228,7 +231,8 @@ defmodule Jido.Chat.Telegram.Transport.ExGramClient do
 
     options =
       [url: String.trim_trailing(base_url, "/") <> "/file/bot#{token}/#{path}", decode_body: false, retry: false] ++
-        Keyword.take(opts, [:connect_options, :receive_timeout, :finch, :plug])
+        Keyword.take(opts, [:connect_options, :finch, :plug]) ++
+        [receive_timeout: Keyword.get(opts, :receive_timeout, @receive_timeout)]
 
     case Req.get(options) do
       {:ok, %{__struct__: Req.Response, status: 200, body: bytes}} when is_binary(bytes) -> {:ok, bytes}
