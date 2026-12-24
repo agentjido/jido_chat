@@ -96,6 +96,8 @@ defmodule Jido.Chat.Teams.AdapterTest do
 
   test "exposes the adapter and the Teams operation support" do
     assert Teams.adapter() == Adapter
+    assert Teams.operations() == []
+    assert Adapter.event_definitions() == Teams.event_definitions()
 
     native =
       Adapter.capabilities() |> Enum.filter(&(elem(&1, 1) == :native)) |> Keyword.keys()
