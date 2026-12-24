@@ -24,6 +24,7 @@ defmodule Jido.Chat.Discord.NormalizerTest do
       message(%{
         "timestamp" => ~U[2026-10-18 12:00:00Z],
         "mentions" => [%{"id" => "bot"}],
+        "type" => 19,
         "message_reference" => %{"message_id" => 12}
       })
 
@@ -39,6 +40,24 @@ defmodule Jido.Chat.Discord.NormalizerTest do
     assert s.data["sender"]["is_self"] == false
     assert s.data["mentioned"]
     assert s.data["reply_to_id"] == "12"
+
+    # Forwards and crossposts reference another channel's message; they are not replies.
+    for other <- [
+          %{
+            "type" => 0,
+            "flags" => 16_384,
+            "message_reference" => %{"type" => 1, "message_id" => 9, "channel_id" => 7}
+          },
+          %{"type" => 19, "flags" => 2, "message_reference" => %{"message_id" => 9}},
+          %{"type" => 19, "message_reference" => %{"type" => 1, "message_id" => 9}},
+          %{"type" => 19, "message_reference" => %{"type" => 0, "message_id" => 9, "channel_id" => 7}},
+          %{"type" => 19, "message_reference" => %{"message_id" => 9, "guild_id" => 8}},
+          %{"type" => 0, "message_reference" => %{"message_id" => 9}}
+        ] do
+      assert {:ok, %{signals: [fact]}} = Jido.Chat.normalize(c, {:MESSAGE_CREATE, Map.merge(p, other)})
+      refute Map.has_key?(fact.data, "reply_to_id")
+    end
+
     assert s.data["timestamp"] == "2026-10-18T12:00:00Z"
     refute Jason.encode!(Jido.Signal.Codec.to_map(s)) =~ "test-secret"
   end
