@@ -82,9 +82,9 @@ Owners may use letters, digits and `-`. Repository names may also use `.` and
 | --- | --- | --- |
 | `send_message` | Create issue comment | |
 | `send_file` | Create issue comment | Links a file at a public `http`/`https` URL, given as a `url` resource reference. `media_kind: "image"` embeds it. Inline content and file references are `not_attempted`: GitHub has no comment upload API. |
-| `edit_message` | Update issue comment | |
-| `delete_message` | Delete issue comment | |
-| `fetch_message` | Get issue comment | |
+| `edit_message` | Get, then update issue comment | Gets the comment first; a comment of another issue is `not_found`. |
+| `delete_message` | Get, then delete issue comment | Gets the comment first; a comment of another issue is `not_found`. |
+| `fetch_message` | Get issue comment | A comment of another issue is `not_found`. |
 | `fetch_messages` | List issue comments | `limit` 1 to 100, default 30. `cursor` is the page number, default `"1"`. A full page returns the next cursor. |
 | `get_user` | Get user | A numeric ID reads `/user/:id`; a login reads `/users/:login`. |
 | `add_reaction` | Create comment reaction | GitHub accepts `+1`, `-1`, `laugh`, `confused`, `heart`, `hooray`, `rocket` and `eyes`. Names such as `thumbsup` and `tada` and the matching emoji map to them. Other values are `not_attempted`. |
@@ -130,7 +130,10 @@ unsupported and return outcome `not_attempted` without a request.
 | A response that is not the expected shape | `unknown` | `invalid_provider_result` |
 
 The adapter does not retry. `remove_reaction` reports `not_found` when the
-token's user has no such reaction on the comment.
+token's user has no such reaction on the comment. GitHub addresses a comment
+by repository and ID only, so `fetch_message`, `edit_message` and
+`delete_message` compare the comment's `issue_url` with the issue room and
+report `not_found` for a comment of another issue.
 
 ## Webhooks
 
