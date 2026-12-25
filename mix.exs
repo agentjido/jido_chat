@@ -56,15 +56,12 @@ defmodule Jido.Chat.MixProject do
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_), do: ["lib"]
 
-  # Plumbline requires Elixir 1.20. Keep the dependency in the lock on older versions.
-  defp plumbline_envs do
-    if Version.match?(System.version(), "~> 1.20"), do: [:dev, :test], else: []
-  end
-
   defp deps do
     [
       # SDK: execution, Signals, Markdown, JSON, schemas, and errors.
-      {:mdex, "~> 0.15.0"},
+      # MDEx 0.16 needs an explicit parser. Existing 0.15 hosts lock their own parser.
+      {:mdex, "~> 0.15.0 or ~> 0.16.0"},
+      {:mdex_native, "~> 0.3.7 or ~> 0.4.1 or ~> 0.5.0"},
       {:jason, "~> 1.4"},
       {:splode, "~> 0.3.0"},
 
@@ -77,7 +74,7 @@ defmodule Jido.Chat.MixProject do
 
       # Provider-only SDKs. Req, Mint, and WebSockex are already in Jido's dependency graph.
       {:amarula, "~> 0.6.2", optional: true},
-      {:ex_gram, "~> 0.71.0", optional: true},
+      {:ex_gram, "~> 0.71.0 or ~> 0.72.0", optional: true},
       {:jose, "~> 1.11", optional: true},
       {:mint_web_socket, "~> 1.0.6", optional: true},
       {:xdk_elixir, "~> 1.0", optional: true},
@@ -88,7 +85,7 @@ defmodule Jido.Chat.MixProject do
 
       # Formatting, static checks, and documentation.
       {:sourceror, "~> 1.7", only: [:dev, :test], runtime: false},
-      {:plumbline, "1.0.0-rc.1", only: plumbline_envs(), runtime: false},
+      {:plumbline, "1.0.0-rc.3", only: [:dev, :test], runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:doctor, "~> 0.21", only: [:dev, :test], runtime: false},

@@ -1,10 +1,14 @@
 defmodule Jido.Chat.WhatsApp.Transport.GuardedStorage do
   @moduledoc false
-  @behaviour Amarula.Storage
+  if Code.ensure_loaded?(Amarula.Storage) do
+    @behaviour Amarula.Storage
+  else
+    @compile {:no_warn_undefined, Amarula.Storage}
+  end
 
   # The latch is shared by all protocol tasks for this connection. Once failed,
   # no subsequent successful callback can make the connection healthy again.
-  @impl true
+  @doc false
   def new(opts) do
     scope = opts |> Keyword.fetch!(:storage) |> Amarula.Storage.scope()
     Code.ensure_loaded(scope.adapter)
@@ -15,7 +19,7 @@ defmodule Jido.Chat.WhatsApp.Transport.GuardedStorage do
   @spec healthy?(map()) :: boolean()
   def healthy?(state), do: :atomics.get(state.failed, 1) == 0
 
-  @impl true
+  @doc false
   def get(state, profile, namespace, key) do
     case invoke(state, :get, [profile, namespace, key]) do
       {:ok, value} when namespace != :creds or is_map(value) -> {:ok, value}
@@ -24,20 +28,20 @@ defmodule Jido.Chat.WhatsApp.Transport.GuardedStorage do
     end
   end
 
-  @impl true
+  @doc false
   def put(state, profile, namespace, key, value),
     do: write(state, :put, [profile, namespace, key, value])
 
-  @impl true
+  @doc false
   def delete(state, profile, namespace, key), do: write(state, :delete, [profile, namespace, key])
 
-  @impl true
+  @doc false
   def clear(state, profile), do: write(state, :clear, [profile])
 
-  @impl true
+  @doc false
   def list_keys(state, profile, namespace), do: optional(state, :list_keys, [profile, namespace])
 
-  @impl true
+  @doc false
   def list_profiles(state), do: optional(state, :list_profiles, [])
 
   defp optional(state, operation, args) do

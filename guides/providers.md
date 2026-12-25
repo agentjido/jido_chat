@@ -5,7 +5,7 @@ transport features your host uses.
 
 | Adapter | Feature | Add to the host's Mix dependencies |
 | --- | --- | --- |
-| [Telegram](providers/telegram.md) | Bot API and polling | `{:ex_gram, "~> 0.71.0"}`, `{:req, "~> 0.7.1"}` |
+| [Telegram](providers/telegram.md) | Bot API and polling | `{:ex_gram, "~> 0.72.0"}`, `{:req, "~> 0.7.1"}` |
 | [Discord](providers/discord.md) | REST | `{:req, "~> 0.7.1"}` |
 | [Discord](providers/discord.md) | Gateway | REST dependencies plus `{:mint, "~> 1.8"}` and `{:mint_web_socket, "~> 1.0.6"}` |
 | [Slack](providers/slack.md) | Web API | `{:req, "~> 0.7.1"}` |
@@ -23,7 +23,7 @@ For example, this local host uses the Telegram transport.
 defp deps do
   [
     {:jido_chat, path: "../jido_chat"},
-    {:ex_gram, "~> 0.71.0"},
+    {:ex_gram, "~> 0.72.0"},
     {:req, "~> 0.7.1"}
   ]
 end

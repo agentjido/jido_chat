@@ -6,6 +6,8 @@ defmodule Jido.Chat.WhatsApp.Operations do
   alias Jido.Chat.WhatsApp.{Adapter, MessageFormatter, SendOptions}
   alias Jido.Chat.WhatsApp.Transport.AmarulaClient
 
+  unless Code.ensure_loaded?(Amarula.Address), do: @compile({:no_warn_undefined, Amarula.Address})
+
   @native ~w(stream_text send_message send_file edit_message delete_message start_typing fetch_metadata fetch_thread get_user download_file add_reaction remove_reaction open_dm)a
   @option_keys ~w(conn connection profile quoted mentions caption seconds ptt ptv view_once file_name filename title status action)a
 

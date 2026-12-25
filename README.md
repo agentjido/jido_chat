@@ -29,7 +29,7 @@ The example uses the default Telegram transport. Add the transport dependencies
 to the host app, as shown in [provider setup](guides/providers.md):
 
 ```elixir
-{:ex_gram, "~> 0.71.0"},
+{:ex_gram, "~> 0.72.0"},
 {:req, "~> 0.7.1"}
 ```
 

@@ -9,7 +9,7 @@ defmodule Jido.Chat.WhatsApp.Transport.MediaReference do
 
   @doc "Seals a bounded descriptor under a profile-specific, domain-separated key."
   @spec seal(Amarula.Content.Media.t(), binary(), String.t()) :: {:ok, String.t()} | {:error, atom()}
-  def seal(%Amarula.Content.Media{} = media, secret, profile)
+  def seal(%{__struct__: Amarula.Content.Media} = media, secret, profile)
       when is_binary(secret) and byte_size(secret) >= 32 and is_binary(profile) and profile != "" do
     plaintext = :erlang.term_to_binary(media)
 
@@ -37,7 +37,7 @@ defmodule Jido.Chat.WhatsApp.Transport.MediaReference do
          # Never accept compressed ETF, even after authentication: bound decoding
          # work as well as token size. Safe decoding cannot create atoms.
          <<131, format, _::binary>> when format != 80 <- plaintext,
-         {%Amarula.Content.Media{} = media, used} <- :erlang.binary_to_term(plaintext, [:safe, :used]),
+         {%{__struct__: Amarula.Content.Media} = media, used} <- :erlang.binary_to_term(plaintext, [:safe, :used]),
          true <- used == byte_size(plaintext) do
       {:ok, media}
     else

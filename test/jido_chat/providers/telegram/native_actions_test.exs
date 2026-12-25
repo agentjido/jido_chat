@@ -30,8 +30,6 @@ defmodule Jido.Chat.Telegram.NativeActionsTest do
       {:ok, %{"message_id" => 42, "chat" => %{"id" => payload["chat_id"]}, field => value}}
     end
 
-    defp response("getMe", _), do: {:ok, %ExGram.Model.User{id: 42, username: "bot", first_name: "Bot", is_bot: true}}
-
     defp response("getFile", payload),
       do: {:ok, %ExGram.Model.File{file_id: payload["file_id"], file_path: "documents/1.json", file_size: 3}}
 
@@ -100,7 +98,23 @@ defmodule Jido.Chat.Telegram.NativeActionsTest do
     end
   end
 
-  test "file metadata, bot identity, and callback acknowledgement are typed results" do
+  test "GetMe returns the same identity fields through the installed ExGram transport" do
+    body = ~s({"ok":true,"result":{"id":42,"is_bot":true,"username":"bot","first_name":"Bot","can_join_groups":true}})
+
+    {result, wire} =
+      Telegram.TestHTTP.serve(200, body, fn url ->
+        client =
+          Client.new!(Telegram.Adapter, id: "telegram", credentials: %{token: "fixture"}, config: [base_url: url])
+
+        Jido.Chat.execute(client, request(Telegram.GetMe, %{}))
+      end)
+
+    assert wire =~ "POST /botfixture/getMe HTTP/1.1"
+    assert {:ok, bot} = result
+    assert bot.data["result"] == %{"id" => "42", "is_bot" => true, "username" => "bot", "display_name" => "Bot"}
+  end
+
+  test "file metadata and callback acknowledgement are typed results" do
     assert {:ok, %{signal: file}} =
              execute(Telegram.GetFile, %{
                "resource_ref" => %{"client_id" => "telegram", "id" => "telegram://file/file-1", "kind" => "media"}
@@ -108,8 +122,6 @@ defmodule Jido.Chat.Telegram.NativeActionsTest do
 
     assert file.data["result"]["file_path"] == "documents/1.json"
     assert_receive {:wire, "getFile", %{"file_id" => "file-1"}}
-    assert {:ok, %{signal: bot}} = execute(Telegram.GetMe, %{})
-    assert bot.data["result"]["is_bot"]
 
     assert {:ok, %{signal: answered}} =
              execute(Telegram.AnswerCallbackQuery, %{

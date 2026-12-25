@@ -20,6 +20,7 @@ defmodule Jido.Chat.GitHub.Normalizer do
 
   @comment_actions %{"created" => MessageReceived, "edited" => MessageUpdated, "deleted" => MessageDeleted}
 
+  @doc "Converts one or more GitHub webhook payloads into a delivery of chat signals."
   @spec normalize(Client.t(), term()) :: {:ok, Delivery.t()} | {:error, term()}
   def normalize(%Client{} = client, input) when is_map(input) or is_list(input) do
     items = if is_list(input), do: input, else: [input]

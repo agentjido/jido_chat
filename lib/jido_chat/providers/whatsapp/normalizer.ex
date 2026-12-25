@@ -269,7 +269,7 @@ defmodule Jido.Chat.WhatsApp.Normalizer do
 
   defp media_descriptor(_), do: {:error, :invalid_media_reference}
 
-  defp validate_media(%Amarula.Content.Media{} = media) do
+  defp validate_media(media) when is_struct(media, Amarula.Content.Media) do
     media = if valid_direct_path?(media.direct_path), do: %{media | url: nil}, else: media
 
     if media.kind in [:image, :video, :audio, :document, :sticker] and
@@ -312,7 +312,7 @@ defmodule Jido.Chat.WhatsApp.Normalizer do
   defp amarula_media_kind(kind) when kind in [:sticker, "sticker"], do: {:ok, :sticker}
   defp amarula_media_kind(_), do: {:error, :invalid_media_reference}
 
-  defp payload(%Amarula.Msg{} = message), do: Message.to_payload(message)
+  defp payload(message) when is_struct(message, Amarula.Msg), do: Message.to_payload(message)
   defp payload(%{message: message}) when is_map(message), do: payload(message)
   defp payload(%{"message" => message}) when is_map(message), do: payload(message)
   defp payload(item), do: item

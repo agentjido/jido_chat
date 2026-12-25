@@ -52,6 +52,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-plumbline-otp29-elixir1.20.5-
       - run: mix deps.get --check-locked
+      - name: Compile without optional provider SDKs
+        env:
+          MIX_ENV: prod
+        run: mix compile --no-optional-deps --warnings-as-errors
       - name: Compile
         run: mix compile --warnings-as-errors
       # Reads saved evidence only. Live LLM reviews never run in CI.

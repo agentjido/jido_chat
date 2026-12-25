@@ -520,9 +520,10 @@ close open syntax and can normalize formatting. A partial link destination uses
 buffer. Final delivery keeps the exact source, including whitespace and syntax
 still open at EOF. Plain text and HTML are kept.
 
-Preview formatting follows MDEx. In MDEx 0.14.2, literal backticks inside some
-long code fences can cause an extra backtick in a later preview. Final delivery
-keeps the original source and does not include this preview artifact.
+Jido Chat uses `mdex_native` to parse Markdown. MDEx 0.16 requires
+`mdex_native` 0.5. If your app uses MDEx 0.15, keep the parser version
+that matches that release. To upgrade to 0.16, update both requirements
+in your app and run `mix deps.update mdex mdex_native`.
 
 To use edits for a private chat, set `Client.config` to
 `[stream_delivery: :edit]`, or pass `options: [stream_delivery: :edit]` on that

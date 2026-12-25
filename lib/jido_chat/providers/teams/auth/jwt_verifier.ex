@@ -38,6 +38,8 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
   alias Jido.Chat.Teams.Auth
   alias Jido.Chat.Teams.Auth.Table
 
+  unless Code.ensure_loaded?(JOSE.JWT), do: @compile({:no_warn_undefined, [JOSE.JWT, JOSE.JWK]})
+
   @default_issuer "https://api.botframework.com"
   @default_keys_url "https://login.botframework.com/v1/.well-known/keys"
   @keys_table :jido_chat_teams_openid_keys_cache
@@ -166,7 +168,7 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
 
   defp key_id(token) do
     case JOSE.JWT.peek_protected(token) do
-      %JOSE.JWS{fields: %{"kid" => kid}} when is_binary(kid) and kid != "" -> kid
+      %{__struct__: JOSE.JWS, fields: %{"kid" => kid}} when is_binary(kid) and kid != "" -> kid
       _other -> nil
     end
   rescue
@@ -207,7 +209,7 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifier do
     Enum.find_value(candidates, {:error, :invalid_signature}, fn key ->
       try do
         case JOSE.JWT.verify_strict(JOSE.JWK.from_map(key), ["RS256"], token) do
-          {true, %JOSE.JWT{fields: claims}, _jws} when is_map(claims) -> {:ok, claims}
+          {true, %{__struct__: JOSE.JWT, fields: claims}, _jws} when is_map(claims) -> {:ok, claims}
           _other -> nil
         end
       rescue

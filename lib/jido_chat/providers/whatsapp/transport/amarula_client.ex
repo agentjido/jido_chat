@@ -21,6 +21,19 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaClient do
   alias Jido.Chat.WhatsApp.{AccountIdentity, Message}
   alias Jido.Chat.WhatsApp.Transport.{AmarulaRuntime, GuardedStorage, MediaReference}
 
+  unless Code.ensure_loaded?(Amarula) do
+    @compile {:no_warn_undefined,
+              [
+                Amarula,
+                Amarula.Address,
+                Amarula.Connection,
+                Amarula.Contacts,
+                Amarula.Storage,
+                ConnectionSupervisor,
+                QRCodeGenerator
+              ]}
+  end
+
   @identity_call_timeout 1_000
 
   # Amarula errors returned before any WhatsApp I/O.
@@ -108,7 +121,7 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaClient do
             do: Amarula.Contacts.lid_for_pn(conn, normalized)
 
         case lid do
-          %Amarula.Address{kind: :lid} -> {:ok, Amarula.Address.to_jid!(lid)}
+          %{__struct__: Amarula.Address, kind: :lid} -> {:ok, Amarula.Address.to_jid!(lid)}
           _ -> {:ok, normalized}
         end
 
@@ -236,11 +249,11 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaClient do
       conn =
         config
         |> storage_config(opts)
-        |> Map.put(:retry_cache, %Amarula.RetryCache.Scope{adapter: Amarula.RetryCache.ETS, state: nil})
-        |> Map.put(:message_secret_store, %Amarula.MessageSecretStore.Scope{
-          adapter: Amarula.MessageSecretStore.ETS,
-          state: nil
-        })
+        |> Map.put(:retry_cache, struct!(Amarula.RetryCache.Scope, adapter: Amarula.RetryCache.ETS, state: nil))
+        |> Map.put(
+          :message_secret_store,
+          struct!(Amarula.MessageSecretStore.Scope, adapter: Amarula.MessageSecretStore.ETS, state: nil)
+        )
         |> Amarula.new()
 
       case Amarula.Storage.clear(conn.storage, conn.profile) do

@@ -192,10 +192,11 @@ defmodule Jido.Chat.PublicAPIContractTest do
   test "a blocked call returns a typed unknown deadline failure with one attempt" do
     client = F.client()
 
+    # Allow time for the adapter to start under coverage. The fixture blocks until the deadline.
     assert {:error, %Chat.Error{code: :timeout, signal: failed}} =
              Chat.send_text(client, "room/1", "Hello",
                request_id: "deadline",
-               timeout: 100,
+               timeout: 1_000,
                options: [provider_return: :block]
              )
 

@@ -11,6 +11,8 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaRuntime do
 
   alias Jido.Chat.WhatsApp.Transport.RuntimeHealth
 
+  unless Code.ensure_loaded?(Amarula.Supervisor), do: @compile({:no_warn_undefined, Amarula.Supervisor})
+
   @doc "Starts the package-owned transport supervisor."
   @spec start_link(keyword()) :: Supervisor.on_start()
   def start_link(opts), do: Supervisor.start_link(__MODULE__, opts, name: __MODULE__)

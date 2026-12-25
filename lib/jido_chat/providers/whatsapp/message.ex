@@ -3,11 +3,13 @@ defmodule Jido.Chat.WhatsApp.Message do
   Normalization helpers for Amarula messages.
   """
 
+  unless Code.ensure_loaded?(Amarula.Address), do: @compile({:no_warn_undefined, Amarula.Address})
+
   @media_type_pattern ~r/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/
 
   @doc "Converts an Amarula message into a plain payload map suitable for listener ingress."
   @spec to_payload(Amarula.Msg.t(), map()) :: map()
-  def to_payload(%Amarula.Msg{} = msg, metadata \\ %{}) when is_map(metadata) do
+  def to_payload(msg, metadata \\ %{}) when is_struct(msg, Amarula.Msg) and is_map(metadata) do
     forwarded = msg.forwarded == true
     preview = normalize_content_value(msg.preview)
 
@@ -32,7 +34,7 @@ defmodule Jido.Chat.WhatsApp.Message do
 
   @doc "Builds canonical incoming attrs from an Amarula message or normalized payload."
   @spec incoming_attrs(Amarula.Msg.t() | map()) :: {:ok, map()} | {:error, term()}
-  def incoming_attrs(%Amarula.Msg{} = msg), do: msg |> to_payload() |> incoming_attrs()
+  def incoming_attrs(msg) when is_struct(msg, Amarula.Msg), do: msg |> to_payload() |> incoming_attrs()
 
   def incoming_attrs(payload) when is_map(payload) do
     channel_jid = payload |> map_get([:channel_jid, "channel_jid", :channel, "channel"]) |> address_to_jid()
@@ -145,7 +147,7 @@ defmodule Jido.Chat.WhatsApp.Message do
   def address_to_jid(""), do: nil
   def address_to_jid(jid) when is_binary(jid), do: jid
 
-  def address_to_jid(%Amarula.Address{} = address) do
+  def address_to_jid(address) when is_struct(address, Amarula.Address) do
     case Amarula.Address.to_jid(address) do
       {:ok, jid} -> jid
       {:error, _reason} -> nil
@@ -184,7 +186,7 @@ defmodule Jido.Chat.WhatsApp.Message do
     Map.new(map, fn {key, value} -> {key, normalize_content_value(value)} end)
   end
 
-  defp normalize_content_value(%Amarula.Address{} = address), do: address_to_jid(address)
+  defp normalize_content_value(address) when is_struct(address, Amarula.Address), do: address_to_jid(address)
 
   defp normalize_content_value(%_{} = struct),
     do: struct |> Map.from_struct() |> normalize_content_map()
