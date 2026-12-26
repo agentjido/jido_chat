@@ -14,7 +14,7 @@ transport features your host uses.
 | [Signal Messenger](providers/signal.md) | CLI | A host-installed `signal-cli` executable |
 | [X](providers/x.md) | Direct Messages | `{:xdk_elixir, "~> 1.0"}` and a host-owned XDK client |
 | [GitHub](providers/github.md) | Issues and pull request comments | `{:req, "~> 0.7.1"}` |
-| [Microsoft Teams](providers/teams.md) | Bot Framework | `{:req, "~> 0.7.1"}`, `{:jose, "~> 1.11"}` |
+| [Microsoft Teams](providers/teams.md) | Bot Framework | `{:req, "~> 0.7.1"}`, `{:jose, "~> 1.11.13"}` |
 | [WhatsApp](providers/whatsapp.md) | Linked device | `{:amarula, "~> 0.6.6"}` and host-started runtime (`Jido.Chat.WhatsApp.child_spec/1`) |
 
 For example, this local host uses the Telegram transport.

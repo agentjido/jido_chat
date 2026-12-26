@@ -1,7 +1,7 @@
 # Jido Chat Microsoft Teams
 
 The Teams adapter sends and receives Microsoft Teams messages through the
-Microsoft Bot Connector. Add `{:jose, "~> 1.11"}` to the host's dependencies;
+Microsoft Bot Connector. Add `{:jose, "~> 1.11.13"}` to the host's dependencies;
 `:req` is already in Jido's dependency graph. Without either, operations and
 request verification return
 `{:error, {:not_attempted, {:missing_dependency, app}}}`.
