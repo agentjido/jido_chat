@@ -32,6 +32,8 @@ defmodule Jido.Chat.Slack.SocketModeWorkerCoverageTest do
     @impl true
     def connect(url, owner, opts) do
       test_pid = Keyword.fetch!(opts, :test_pid)
+      # send_text/2 and close/1 run in this worker without the client options.
+      Process.put(__MODULE__, test_pid)
 
       reply =
         if opts[:scripted] do
@@ -65,7 +67,7 @@ defmodule Jido.Chat.Slack.SocketModeWorkerCoverageTest do
       cond do
         payload =~ "crash-ack" -> raise "send failed"
         payload =~ "exit-ack" -> exit(:socket_exit)
-        true -> send(owner_test_pid(), {:socket_sent, socket, payload})
+        true -> send(Process.get(__MODULE__), {:socket_sent, socket, payload})
       end
 
       :ok
@@ -73,12 +75,9 @@ defmodule Jido.Chat.Slack.SocketModeWorkerCoverageTest do
 
     @impl true
     def close(socket) do
-      send(owner_test_pid(), {:socket_closed, socket})
+      send(Process.get(__MODULE__), {:socket_closed, socket})
       :ok
     end
-
-    # The worker calls send_text/close from its own process, whose ancestor is the test.
-    defp owner_test_pid, do: Process.get(:"$ancestors") |> List.first()
 
     defp loop do
       receive do
@@ -123,9 +122,7 @@ defmodule Jido.Chat.Slack.SocketModeWorkerCoverageTest do
       socket_client_opts: [test_pid: self()] ++ socket_opts
     ]
 
-    {:ok, worker} = SocketModeWorker.start_link(Keyword.merge(defaults, opts))
-    on_exit(fn -> if Process.alive?(worker), do: GenServer.stop(worker) end)
-    worker
+    start_link_supervised!({SocketModeWorker, Keyword.merge(defaults, opts)}, id: make_ref(), restart: :temporary)
   end
 
   defp connected!(worker) do
