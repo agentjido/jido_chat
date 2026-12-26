@@ -112,8 +112,7 @@ defmodule Jido.Chat.PluginConfigTest do
   end
 
   test "callback room grants are scoped, expire, and are pruned" do
-    {:ok, runtime} = Plugin.Runtime.start_link({self(), []})
-    on_exit(fn -> if Process.alive?(runtime), do: GenServer.stop(runtime) end)
+    runtime = start_link_supervised!({Plugin.Runtime, {self(), []}}, restart: :temporary)
     signal = %{data: %{"interaction_id" => "button", "room_id" => "room-1"}}
     assert :ok = GenServer.call(runtime, {:admit, "first", signal})
     assert "room-1" == GenServer.call(runtime, {:interaction_room, "first", "button"})
@@ -136,8 +135,7 @@ defmodule Jido.Chat.PluginConfigTest do
       authorization_options: %{}
     }
 
-    {:ok, runtime} = Plugin.Runtime.start_link({self(), [], access})
-    on_exit(fn -> if Process.alive?(runtime), do: GenServer.stop(runtime) end)
+    runtime = start_link_supervised!({Plugin.Runtime, {self(), [], access}}, restart: :temporary)
 
     signal =
       Jido.Chat.Signal.Policy.new!(Jido.Chat.Signal.MessageReceived, %{

@@ -22,21 +22,14 @@ defmodule Jido.Chat.Slack.AdapterContractTest do
     end
   end
 
-  defp slack_processes do
-    Enum.filter(Process.list(), fn pid ->
-      case Process.info(pid, :dictionary) do
-        {:dictionary, dictionary} ->
-          inspect(dictionary[:"$initial_call"]) =~ "Jido.Chat.Slack"
-
-        nil ->
-          false
-      end
-    end)
+  defp child_processes do
+    # SocketModeWorker is sensitive, so its process dictionary is hidden.
+    for pid <- Process.list(), Process.info(pid, :parent) == {:parent, self()}, into: MapSet.new(), do: pid
   end
 
   @tag obligation: "jido_chat_slack.adapter.I1"
   test "discovery declares 21 native and 2 unsupported operations, one card Action and 14 facts" do
-    before = slack_processes()
+    before = child_processes()
     c = client()
     capabilities = Slack.Adapter.capabilities()
 
@@ -73,7 +66,7 @@ defmodule Jido.Chat.Slack.AdapterContractTest do
       assert function_exported?(Slack, name, arity)
     end
 
-    assert slack_processes() == before
+    assert child_processes() == before
     assert drain() == []
   end
 
