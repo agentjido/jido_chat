@@ -24,6 +24,15 @@ mix docs
 Live or external-service tests must be excluded by default and enabled with
 explicit ExUnit tags.
 
+## Public API Contracts
+
+The tests in `test/plumbline/api` pin the public API. After an intended API
+change, regenerate them and review the diff before committing:
+
+```bash
+mix run --no-start scripts/gen_api.exs
+```
+
 ## Commit Messages
 
 Use Conventional Commits:
