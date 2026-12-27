@@ -23,9 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # These packages resolve their own published Jido Chat versions.
-          - package: jido_messaging
-            revision: 9a31231de5d5dba4abc9ea0bfee12ed2e1405413
+          # Mattermost resolves its own published Jido Chat version.
           - package: jido_chat_mattermost
             repository: www-zaq-ai/jido_chat_mattermost
             revision: 93025d5205e070eebbecf89e539d32bdf1fde3ff
