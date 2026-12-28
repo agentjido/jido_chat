@@ -117,7 +117,8 @@ defmodule Jido.Chat.MixProject do
         "README.md",
         "CHANGELOG.md",
         "CONTRIBUTING.md",
-        "guides/adapter_test_kit.md"
+        "guides/adapter_test_kit.md",
+        "guides/authentication.md"
       ]
     ]
   end
