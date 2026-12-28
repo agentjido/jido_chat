@@ -625,8 +625,11 @@ covers factories, the mock transport, and capability-gated tests.
 - **Fixes:** 1.x releases come from the `v2.x` branch and get bug and
   security fixes, like the 1.x adapter packages. New work targets 3.0 on
   `main`. No end date for 1.x fixes has been announced.
-- **Security:** the repository has no published security policy, and GitHub
-  private vulnerability reporting is not enabled.
+- **Security:** report vulnerabilities privately through
+  [GitHub private vulnerability reporting](https://github.com/agentjido/jido_chat/security/advisories/new),
+  never in a public issue. The
+  [security policy](https://github.com/agentjido/jido_chat/blob/main/SECURITY.md)
+  lists supported versions and what to expect.
 - **Changes:** release notes are in the
   [changelog](https://hexdocs.pm/jido_chat/1.3.0/changelog.html).
 
