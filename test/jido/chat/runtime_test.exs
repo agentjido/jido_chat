@@ -517,6 +517,16 @@ defmodule Jido.Chat.RuntimeTest do
     assert_received {:stream, "room-stream-post", "abc"}
   end
 
+  test "thread post routes a lazy Stream through adapter stream callback" do
+    chat = Chat.new(adapters: %{test: TestAdapter})
+    thread = Chat.thread(chat, :test, "room-lazy-stream", [])
+    chunks = Stream.map(["a", "b", "c"], & &1)
+
+    assert {:ok, %SentMessage{} = sent} = Thread.post(thread, chunks)
+    assert sent.id == "stream_room-lazy-stream"
+    assert_received {:stream, "room-lazy-stream", "abc"}
+  end
+
   test "thread post routes stream postables through adapter stream callback" do
     chat = Chat.new(adapters: %{test: TestAdapter})
     thread = Chat.thread(chat, :test, "room-stream-postable", [])
