@@ -220,7 +220,8 @@ Console.Adapter
 |> Map.take([:send_message, :edit_message, :stream, :cards, :add_reaction])
 |> Enum.sort()
 |> IO.inspect()
-#=> [add_reaction: :unsupported, cards: :unsupported, edit_message: :native, send_message: :native, stream: :fallback]
+#=> [add_reaction: :unsupported, cards: :unsupported, edit_message: :native,
+#=>  send_message: :native, stream: :fallback]
 ```
 
 `stream` is `:fallback` because core can emulate it with `send_message/3` and
@@ -386,6 +387,8 @@ value remembers the last 1,000 message IDs; pass
 `metadata: %{dedupe_limit: 5_000}` to `Jido.Chat.new/1` to change that. In
 Phoenix or Plug, build the request from the connection's headers and decoded
 body, and send `response.status` and `response.body`.
+[`handle_webhook_request/4`](https://hexdocs.pm/jido_chat/1.3.0/Jido.Chat.html#handle_webhook_request/4)
+documents the request and response fields.
 
 ### Post cards that fall back to text
 
@@ -457,7 +460,9 @@ The fallback renders each snapshot as safe Markdown, closing unfinished
 emphasis, links, and code fences. Inside a handler,
 `Jido.Chat.Thread.post(thread, chunks)` does the same for a list of chunks; in
 1.3.0 it rejects a lazy `Stream` with `{:error, :invalid_postable}`, so pass
-streams to `Jido.Chat.Adapter.stream/4`.
+streams to `Jido.Chat.Adapter.stream/4`. Its
+[reference](https://hexdocs.pm/jido_chat/1.3.0/Jido.Chat.Adapter.html#stream/4)
+covers the fallback modes and placeholder text.
 
 ### React to edits, deletes, and reactions
 
@@ -546,7 +551,8 @@ IO.inspect({Jido.Chat.subscribed?(restored, "console:support"), Jido.Chat.thread
 
 It prints `{true, %{"ticket" => "T-42"}}`. JSON has no atoms, so atom keys in
 thread state come back as strings. Handlers are functions and are not
-serialized: register them again on the restored value.
+serialized: register them again on the restored value. See
+[`Jido.Chat.to_map/1`](https://hexdocs.pm/jido_chat/1.3.0/Jido.Chat.html#to_map/1).
 
 ### Test an adapter with the Adapter Test Kit
 
