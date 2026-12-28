@@ -73,6 +73,10 @@ defmodule Jido.Chat.Thread do
     |> then(&dispatch_post_payload(thread, &1, opts))
   end
 
+  # A Stream is a struct, so it would otherwise match the postable map clause.
+  def post(%__MODULE__{} = thread, %Stream{} = stream, opts),
+    do: post_stream(thread, stream, opts)
+
   def post(%__MODULE__{} = thread, postable_map, opts) when is_map(postable_map) do
     postable_map
     |> Postable.new()
