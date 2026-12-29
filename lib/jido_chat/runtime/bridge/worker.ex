@@ -555,7 +555,7 @@ defmodule Jido.Chat.Runtime.Bridge.Worker do
 
   defp schedule_recovery_retry(state) do
     cancel_recovery_timer(state.recovery_timer)
-    timer = Process.send_after(self(), :recover_expired_claims, @recovery_retry_ms)
+    timer = Process.send_after(self(), :recover_expired_claims, Map.get(state, :recovery_retry_ms, @recovery_retry_ms))
     %{state | recovery_timer: timer}
   end
 

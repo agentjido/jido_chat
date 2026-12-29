@@ -18,18 +18,21 @@ defmodule Jido.Chat.WhatsApp.Storage.Request do
 
   @doc "Calls a runtime sink with a bounded request, preserving absence and sanitized failures."
   @spec call({module(), atom(), list()}, term(), map()) :: term()
-  def call({module, function, args}, binding, %{op: op} = request)
+  def call(sink, binding, request), do: call(sink, binding, request, 7_000)
+
+  @doc false
+  def call({module, function, args}, binding, %{op: op} = request, timeout)
       when is_atom(module) and is_atom(function) and is_list(args) and op in @operations do
     event = %__MODULE__{binding: binding, request: request, id: make_ref()}
     task = Task.async(fn -> invoke(module, function, args, event) end)
 
-    case Task.yield(task, 7_000) || Task.shutdown(task, :brutal_kill) do
+    case Task.yield(task, timeout) || Task.shutdown(task, :brutal_kill) do
       {:ok, result} -> result
       _ -> {:error, :storage_unavailable}
     end
   end
 
-  def call(_, _, _), do: {:error, :invalid_storage_request}
+  def call(_, _, _, _), do: {:error, :invalid_storage_request}
 
   defp invoke(module, function, args, event) do
     case apply(module, function, args ++ [event, []]) do

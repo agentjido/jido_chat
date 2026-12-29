@@ -5,6 +5,9 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaRuntime do
   Amarula's registries and connections supervisor must belong to the same generation.
   The sentinel detects child loss even when Amarula restarts that child internally.
   Listeners monitor the sentinel so they reacquire connections after a rebuild.
+
+  Starting and readiness checks retry for five seconds. Set
+  `config :jido_chat, Jido.Chat.WhatsApp.Transport.AmarulaRuntime, wait_ms: ms` to change that budget.
   """
 
   use Supervisor
@@ -30,7 +33,7 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaRuntime do
   @doc false
   @spec start_infrastructure() :: Supervisor.on_start()
   def start_infrastructure do
-    start_infrastructure(System.monotonic_time(:millisecond) + 5_000)
+    start_infrastructure(deadline())
   end
 
   # An untrappable kill lets descendants shut down asynchronously. Give the old
@@ -54,7 +57,12 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaRuntime do
   @doc "Waits up to five seconds for a complete runtime generation without starting an application."
   @spec ready() :: {:ok, pid()} | {:error, :runtime_unavailable}
   def ready do
-    await_ready(System.monotonic_time(:millisecond) + 5_000)
+    await_ready(deadline())
+  end
+
+  defp deadline do
+    wait_ms = :jido_chat |> Application.get_env(__MODULE__, []) |> Keyword.get(:wait_ms, 5_000)
+    System.monotonic_time(:millisecond) + wait_ms
   end
 
   defp await_ready(deadline) do
