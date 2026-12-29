@@ -1,5 +1,5 @@
 defmodule Jido.Chat.RuntimeDurableRoomTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Jido.Chat.{Content, Post}
   alias Jido.Chat.Runtime.Room

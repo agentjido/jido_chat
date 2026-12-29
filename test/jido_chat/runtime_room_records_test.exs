@@ -1,5 +1,5 @@
 defmodule Jido.Chat.RuntimeRoomRecordsTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Jido.Chat.Runtime.Storage.{Adapter, Links, Memory}
 

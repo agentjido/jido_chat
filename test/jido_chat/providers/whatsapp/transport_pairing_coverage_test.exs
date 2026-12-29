@@ -171,15 +171,6 @@ defmodule Jido.Chat.WhatsApp.TransportPairingCoverageTest do
       assert_received {:transport, :stop, {:fake_connection, _}}
     end
 
-    test "waiting without an open event times out and cleans up" do
-      capture_log(fn ->
-        assert :timeout =
-                 Pairing.run("silent", transport: FakeTransport, transport_opts: [test_pid: self()], timeout: 1)
-      end)
-
-      assert_received {:transport, :stop, {:fake_connection, _}}
-    end
-
     for {label, stop_result} <- [error: {:error, @secret}, raise: :raise, throw: :throw] do
       test "a cleanup #{label} is logged without its error data" do
         log =
@@ -268,11 +259,6 @@ defmodule Jido.Chat.WhatsApp.TransportPairingCoverageTest do
     test "a user without a phone-number JID has no phone" do
       assert {:ok, nil} = AmarulaClient.user_phone(self(), "120363000000000000@g.us")
       assert {:ok, "+15550001111"} = AmarulaClient.user_phone(self(), "15550001111:2@s.whatsapp.net")
-    end
-
-    test "an unresponsive connection state read times out" do
-      conn = spawn_link(fn -> Process.sleep(:infinity) end)
-      assert {:error, :timeout} = AmarulaClient.account_identity(conn)
     end
   end
 

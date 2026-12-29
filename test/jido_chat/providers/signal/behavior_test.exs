@@ -22,16 +22,16 @@ defmodule Jido.Chat.Signal.BehaviorTest do
     end
   end
 
-  defp rpc_options do
-    test_pid = self()
-
-    adapter = fn request ->
+  # Req deprecates function adapters. The test is the calling process or its ancestor.
+  defmodule StubAdapter do
+    def run(request) do
+      test_pid = List.last(Process.get(:"$callers", [])) || self()
       send(test_pid, {:rpc, Jason.decode!(request.body)["params"]})
       {request, %{Req.Response.json(%{"result" => %{"timestamp" => 7}}) | status: 200}}
     end
-
-    [adapter: adapter, retry: false]
   end
+
+  defp rpc_options, do: [adapter: StubAdapter, retry: false]
 
   @tag requirement: "group replies through Jido.Chat are sent without a quote"
   test "group replies through Jido.Chat are sent without a quote" do

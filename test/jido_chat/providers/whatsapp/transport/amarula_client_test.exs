@@ -109,7 +109,18 @@ defmodule Jido.Chat.WhatsApp.Transport.AmarulaClientTest do
     assert is_binary(revoke_id)
 
     assert :ok = AmarulaClient.send_chatstate(conn, "15551234567@s.whatsapp.net", :paused)
-    assert {:error, _reason} = AmarulaClient.send_media(conn, "15551234567@s.whatsapp.net", :image, "bytes", [])
+
+    # Media needs an upload host. Answer the sandbox's media_conn query without
+    # one instead of waiting for the query to time out.
+    media = Task.async(fn -> AmarulaClient.send_media(conn, "15551234567@s.whatsapp.net", :image, "bytes", []) end)
+    assert_receive {:frame_out, %{tag: "iq", content: [%{tag: "media_conn"}]} = query}
+    {"id", id} = List.keyfind(query.attrs, "id", 0)
+    reply = %Amarula.Protocol.Binary.Node{tag: "iq", attrs: %{"id" => id, "type" => "result"}}
+
+    assert ExUnit.CaptureLog.capture_log(fn ->
+             send(conn, {:inject_node, reply})
+             assert {:error, _reason} = Task.await(media)
+           end) =~ "WhatsApp send_media failed"
   end
 
   test "download_media/1 downloads and decrypts media bytes" do

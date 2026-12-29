@@ -1,5 +1,5 @@
 defmodule Jido.Chat.RuntimeBridgeTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   @moduletag capture_log: true
 
   alias Jido.Chat.{Content, Message, Post}
@@ -250,13 +250,14 @@ defmodule Jido.Chat.RuntimeBridgeTest do
     assert message.actor.id == "user-1"
     assert Enum.any?(message.content, &match?(%Content{kind: :media}, &1))
     assert get_in(message.metadata, ["jido_chat_origin", "account_id"]) == "support"
-    refute_receive {:provider_send, _, _}, 200
 
     assert {:ok, %Jido.AgentServer.TurnResult{status: :committed}} =
              Jido.Chat.Plugin.ingest(context.account, :provider, inbound)
 
-    Process.sleep(100)
+    settle_bridge(context)
     assert Enum.count(room_messages(context.room_server), &(&1.id == message.id)) == 1
+    assert {:ok, %{total: 1, completed: 1}} = Runtime.bridge_status("support")
+    refute_received {:provider_send, _, _}
 
     assert {:ok, link} = Runtime.bridge_link("support", message.id)
     assert link.external_message_id == "provider-1"
@@ -281,7 +282,8 @@ defmodule Jido.Chat.RuntimeBridgeTest do
 
     provider_reply = await_room_message(context.room_server, &(Message.fallback_text(&1) == "Provider reply"))
     assert provider_reply.reply_to_id == first.id
-    refute_receive {:provider_send, _, _}, 200
+    settle_bridge(context)
+    refute_received {:provider_send, _, _}
 
     assert {:ok, %Jido.AgentServer.TurnResult{status: :committed}} =
              post(context, Post.text("Local reply", reply_to_id: provider_reply.id))
@@ -309,16 +311,17 @@ defmodule Jido.Chat.RuntimeBridgeTest do
     assert {:ok, %Jido.AgentServer.TurnResult{status: :committed}} =
              post(context, Post.text("Broadcast"))
 
-    assert_receive {:provider_send, "bridge/broadcast", request_a}, 2_000
-    assert_receive {:provider_send, "bridge/broadcast", request_b}, 2_000
+    # Each binding's room subscription redelivers after one second when a delivery
+    # to the busy account does not commit, so allow for a couple of retries.
+    assert_receive {:provider_send, "bridge/broadcast", request_a}, 5_000
+    assert_receive {:provider_send, "bridge/broadcast", request_b}, 5_000
 
     assert Enum.sort([request_a.data["room_id"], request_b.data["room_id"]]) == [
              "provider-a",
              "provider-b"
            ]
 
-    Process.sleep(300)
-    assert {:ok, %{total: 2, completed: 2}} = Runtime.bridge_status("broadcast")
+    await(fn -> match?({:ok, %{total: 2, completed: 2}}, Runtime.bridge_status("broadcast")) end)
 
     local = await_room_message(context.room_server, &(Message.fallback_text(&1) == "Broadcast"))
     assert {:ok, links} = Runtime.bridge_links("broadcast", local.id)
@@ -332,8 +335,8 @@ defmodule Jido.Chat.RuntimeBridgeTest do
     assert :ok = Runtime.recover_bridge("support")
     request_id = request.data["request_id"]
 
-    refute_receive {:provider_send, "bridge/client", %{data: %{"request_id" => ^request_id}}},
-                   300
+    settle_bridge(context)
+    refute_received {:provider_send, "bridge/client", %{data: %{"request_id" => ^request_id}}}
 
     assert {:ok, %{unknown: 1, pending: 0, submitted: 0}} = Runtime.bridge_status("support")
   end
@@ -381,7 +384,8 @@ defmodule Jido.Chat.RuntimeBridgeTest do
       mappings: [],
       limit: 1,
       queue_limit: 2,
-      lease_ms: 200
+      lease_ms: 200,
+      recovery_retry_ms: 10
     }
 
     worker =
@@ -398,16 +402,10 @@ defmodule Jido.Chat.RuntimeBridgeTest do
     expiring = Map.merge(expiring, %{lease_owner: "dead", lease_expires_at: System.system_time(:millisecond) + 200})
     assert {:ok, ^expiring} = Memory.put_work(__MODULE__.Storage, expiring)
 
-    monitor = Process.monitor(worker)
+    {:ok, supervisor} = ExUnit.fetch_test_supervisor()
     Process.exit(worker, :kill)
-    assert_receive {:DOWN, ^monitor, :process, ^worker, :killed}
-
-    await(fn ->
-      case :global.whereis_name({Worker, QueueRuntime, account_id}) do
-        pid when is_pid(pid) -> pid != worker
-        :undefined -> false
-      end
-    end)
+    replacement = Jido.Chat.Await.restarted(supervisor, :queue_recovery_worker, worker)
+    assert :global.whereis_name({Worker, QueueRuntime, account_id}) == replacement
 
     await(fn ->
       match?({:ok, %{status: :completed}}, Memory.get_work(__MODULE__.Storage, "after-restart"))
@@ -430,7 +428,8 @@ defmodule Jido.Chat.RuntimeBridgeTest do
       mappings: [],
       limit: 1,
       queue_limit: 1,
-      lease_ms: 200
+      lease_ms: 200,
+      recovery_retry_ms: 10
     }
 
     worker =
@@ -454,8 +453,7 @@ defmodule Jido.Chat.RuntimeBridgeTest do
   end
 
   test "pending work resumes when the account Agent starts again", context do
-    assert :ok = Runtime.stop_connection("support")
-    await(fn -> Runtime.connection_status("support") == {:error, :not_found} end)
+    stop_connection(context)
 
     request =
       Jido.Chat.Signal.SendMessage.new!(%{
@@ -489,7 +487,7 @@ defmodule Jido.Chat.RuntimeBridgeTest do
     assert {:ok, %{completed: 1, pending: 0}} = Runtime.bridge_status("support")
   end
 
-  test "recovery reclaims expired and legacy claims but protects a live lease" do
+  test "recovery reclaims expired and legacy claims but protects a live lease", context do
     now = System.system_time(:millisecond)
 
     for {id, lease} <- [
@@ -531,18 +529,17 @@ defmodule Jido.Chat.RuntimeBridgeTest do
     assert_receive {:provider_send, "bridge/client", %{data: %{"request_id" => "legacy-claim"}}},
                    2_000
 
-    refute_receive {:provider_send, "bridge/client", %{data: %{"request_id" => "live-claim"}}},
-                   300
-
     assert await_link("local-expired-claim").external_room_id == "provider-room"
     assert await_link("local-legacy-claim").external_room_id == "provider-room"
+    settle_bridge(context)
+    refute_received {:provider_send, "bridge/client", %{data: %{"request_id" => "live-claim"}}}
     assert {:ok, %{claimed: 1, completed: 2, pending: 0}} = Runtime.bridge_status("support")
 
     assert {:ok, %{status: :claimed, lease_owner: "live-worker"}} =
              Memory.get_work(__MODULE__.Storage, "live-claim")
   end
 
-  test "recovery retries an inactive claim when its lease expires" do
+  test "recovery retries an inactive claim when its lease expires", context do
     request =
       Jido.Chat.Signal.SendMessage.new!(%{
         "client_id" => "bridge/client",
@@ -561,14 +558,13 @@ defmodule Jido.Chat.RuntimeBridgeTest do
       signal: request,
       status: :claimed,
       lease_owner: "old-worker",
-      lease_expires_at: System.system_time(:millisecond) + 500
+      lease_expires_at: System.system_time(:millisecond) + 100
     }
 
     assert {:ok, ^work} = Memory.put_work(__MODULE__.Storage, work)
     assert :ok = Runtime.recover_bridge("support")
-
-    refute_receive {:provider_send, "bridge/client", %{data: %{"request_id" => "expiring-claim"}}},
-                   100
+    settle_bridge(context)
+    refute_received {:provider_send, "bridge/client", %{data: %{"request_id" => "expiring-claim"}}}
 
     assert_receive {:provider_send, "bridge/client", %{data: %{"request_id" => "expiring-claim"}}},
                    2_000
@@ -599,7 +595,8 @@ defmodule Jido.Chat.RuntimeBridgeTest do
     end
 
     assert :ok = Runtime.recover_bridge("support")
-    refute_receive {:provider_send, _, _}, 100
+    settle_bridge(context)
+    refute_received {:provider_send, _, _}
   end
 
   test "provider work rejects invalid input and uncorrelated completion" do
@@ -632,8 +629,7 @@ defmodule Jido.Chat.RuntimeBridgeTest do
     account_ref = context.account_ref
     assert {:error, {:already_started, ^account}} = Runtime.start_connection("support", Account)
     assert {:ok, %{account_id: "support", ref: ^account_ref}} = Runtime.connection_status("support")
-    assert :ok = Runtime.stop_connection("support")
-    await(fn -> Runtime.connection_status("support") == {:error, :not_found} end)
+    stop_connection(context)
     assert {:error, :not_found} = Runtime.connection_status("support")
     assert {:error, :connection_not_started} = Runtime.recover_bridge("support")
   end
@@ -717,7 +713,7 @@ defmodule Jido.Chat.RuntimeBridgeTest do
   end
 
   defp await_room_message(server, check) do
-    await(fn -> Enum.any?(room_messages(server), check) end)
+    await(fn -> Enum.any?(room_messages(server), check) end, [server])
     Enum.find(room_messages(server), check)
   end
 
@@ -727,13 +723,23 @@ defmodule Jido.Chat.RuntimeBridgeTest do
     link
   end
 
-  defp await(check, remaining \\ 300)
-  defp await(_check, 0), do: flunk("bridge did not settle")
+  # Bridge progress is visible as storage writes; room progress in the room server.
+  defp await(check, watched \\ []), do: Jido.Chat.Await.until([__MODULE__.Storage | watched], check)
 
-  defp await(check, remaining) do
-    unless check.() do
-      Process.sleep(10)
-      await(check, remaining - 1)
-    end
+  # Flushes the Bridge worker, the room, and the account Agent, so any provider
+  # send or room message caused by earlier work has already happened.
+  defp settle_bridge(context) do
+    worker = Worker.server(Runtime, "support")
+    await(fn -> :sys.get_state(worker).active == %{} end, [worker, context.room_server])
+    Jido.AgentServer.snapshot(context.room_server)
+    Jido.AgentServer.snapshot(context.account)
+  end
+
+  defp stop_connection(context) do
+    monitor = Process.monitor(context.account)
+    assert :ok = Runtime.stop_connection("support")
+    assert_receive {:DOWN, ^monitor, :process, _, _}
+    # Jido registers each Agent in its instance Registry, which drops dead entries asynchronously.
+    Jido.Chat.Await.registry_synced(Module.concat(context.jido, Registry))
   end
 end

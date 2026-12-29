@@ -1,6 +1,5 @@
 defmodule Jido.Chat.Providers.EditAttachmentsTest do
-  # Global call tracing must not observe other tests' provider calls.
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   @adapters [
     Jido.Chat.Discord.Adapter,
@@ -15,10 +14,13 @@ defmodule Jido.Chat.Providers.EditAttachmentsTest do
 
   setup do
     for adapter <- @adapters, do: :erlang.trace_pattern({adapter, :invoke, 3}, true, [:global])
-    :erlang.trace(:new_processes, true, [:call, {:tracer, self()}])
+    # Trace only this test and the processes it spawns, never other tests' calls.
+    # A process cannot observe its own calls, so a forwarder is the tracer.
+    test = self()
+    forwarder = spawn_link(fn -> forward(test) end)
+    :erlang.trace(self(), true, [:call, :set_on_spawn, {:tracer, forwarder}])
 
     on_exit(fn ->
-      :erlang.trace(:new_processes, false, [:call])
       for adapter <- @adapters, do: :erlang.trace_pattern({adapter, :invoke, 3}, false, [:global])
     end)
   end
@@ -39,5 +41,13 @@ defmodule Jido.Chat.Providers.EditAttachmentsTest do
       assert failed.data["outcome"] == "not_attempted"
       refute_received {:trace, _, :call, {^adapter, :invoke, _}}, "#{inspect(adapter)} reached invoke/3"
     end
+  end
+
+  defp forward(test) do
+    receive do
+      message -> send(test, message)
+    end
+
+    forward(test)
   end
 end

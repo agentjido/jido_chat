@@ -1,5 +1,5 @@
 defmodule Jido.Chat.RuntimeBusTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Jido.Chat.{Content, Post}
   alias Jido.Chat.Runtime.Signal.Room.{AddReaction, Join}
@@ -205,29 +205,17 @@ defmodule Jido.Chat.RuntimeBusTest do
     room
   end
 
-  defp await_subscription_count(bus, count, attempts \\ 100)
-  defp await_subscription_count(_bus, _count, 0), do: flunk("subscription target was not removed")
-
-  defp await_subscription_count(bus, count, attempts) do
-    if map_size(:sys.get_state(bus).subscriptions) == count do
-      :ok
-    else
-      Process.sleep(10)
-      await_subscription_count(bus, count, attempts - 1)
-    end
+  defp await_subscription_count(bus, count) do
+    Jido.Chat.Await.until(bus, fn -> map_size(:sys.get_state(bus).subscriptions) == count end)
+    :ok
   end
 
-  defp await_runtime_bus(previous, attempts \\ 100)
-  defp await_runtime_bus(_previous, 0), do: {:error, :runtime_not_started}
-
-  defp await_runtime_bus(previous, attempts) do
-    case Runtime.runtime_bus() do
-      {:ok, bus} when bus != previous ->
-        {:ok, bus}
-
-      _result ->
-        Process.sleep(10)
-        await_runtime_bus(previous, attempts - 1)
-    end
+  defp await_runtime_bus(previous) do
+    Jido.Chat.Await.until(RuntimeSupervisor.supervisor_name(Runtime), fn ->
+      case Runtime.runtime_bus() do
+        {:ok, bus} when bus != previous -> {:ok, bus}
+        _result -> false
+      end
+    end)
   end
 end

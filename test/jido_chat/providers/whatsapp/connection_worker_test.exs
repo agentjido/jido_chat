@@ -1,5 +1,5 @@
 defmodule Jido.Chat.WhatsApp.ConnectionWorkerTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Amarula.Address
   alias Jido.Chat.{Client, Sensor}

@@ -84,7 +84,8 @@ defmodule Jido.Chat.APIHardeningTest do
 
     def invoke(client, request, opts) do
       send(client.config[:observer], {:invoked, request.type, opts})
-      if opts[:wait], do: Process.sleep(opts[:wait])
+      # Blocks past any deadline; the caller abandons the call.
+      if opts[:wait], do: receive(do: (:never -> :ok))
       Keyword.get(opts, :response, {:ok, %{"id" => "message", "room_id" => "room"}})
     end
   end

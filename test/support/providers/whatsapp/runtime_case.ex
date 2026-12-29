@@ -4,7 +4,7 @@ defmodule Jido.Chat.WhatsApp.RuntimeCase do
 
   using do
     quote do
-      import Jido.Chat.WhatsApp.RuntimeCase, only: [start_runtime: 0, stop_runtime: 0]
+      import Jido.Chat.WhatsApp.RuntimeCase, only: [start_runtime: 0, stop_runtime: 0, short_runtime_wait: 0]
     end
   end
 
@@ -33,6 +33,20 @@ defmodule Jido.Chat.WhatsApp.RuntimeCase do
           5_000 -> raise "the previous WhatsApp runtime is still running"
         end
     end
+  end
+
+  @doc "Shortens the runtime's start and readiness retries for tests that expect them to fail."
+  def short_runtime_wait do
+    key = Jido.Chat.WhatsApp.Transport.AmarulaRuntime
+    previous = Application.fetch_env(:jido_chat, key)
+    Application.put_env(:jido_chat, key, wait_ms: 50)
+
+    ExUnit.Callbacks.on_exit(fn ->
+      case previous do
+        {:ok, value} -> Application.put_env(:jido_chat, key, value)
+        :error -> Application.delete_env(:jido_chat, key)
+      end
+    end)
   end
 
   @doc "Stops the shared WhatsApp runtime when it is running."

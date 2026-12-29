@@ -1,5 +1,4 @@
 defmodule Jido.Chat.WhatsApp.OfflineCleanupTest do
-  import Jido.Chat.WhatsApp.TestHelpers
   use ExUnit.Case, async: false
 
   alias Amarula.Storage
@@ -236,41 +235,6 @@ defmodule Jido.Chat.WhatsApp.OfflineCleanupTest do
     :ets.insert(table, {:selected, "durable"})
     assert {:error, _} = AmarulaClient.cleanup(split_config(:selected, table), [])
     assert :ets.lookup(table, :selected) == [{:selected, "durable"}]
-  end
-
-  test "upstream storage defaults work in a fresh VM without managed Mnesia", %{root: root} do
-    script = ~S"""
-    [root] = System.argv()
-    System.put_env("AMARULA_DATA_DIR", root)
-    Application.put_env(:amarula, :default_storage_adapter, Amarula.Storage.File)
-    config = %{profile: "selected"}
-    storage = Amarula.new(config).storage
-    :ok = Amarula.Storage.put(storage, "selected", :creds, :self, "data")
-    :ok = Jido.Chat.WhatsApp.Transport.AmarulaClient.cleanup(config, [])
-    nil = Process.whereis(Jido.Chat.WhatsApp.Storage.Mnesia)
-    false = File.exists?(Path.join(root, "selected"))
-
-    defmodule ConfiguredDefault do
-      defdelegate new(opts), to: Amarula.Storage.File
-      def clear(state, profile) do
-        send(self(), :configured_default_clear)
-        Amarula.Storage.File.clear(state, profile)
-      end
-    end
-
-    Application.put_env(:amarula, :default_storage_adapter, ConfiguredDefault)
-    :ok = Jido.Chat.WhatsApp.Transport.AmarulaClient.cleanup(%{profile: "absent"}, [])
-    receive do
-      :configured_default_clear -> :ok
-    after
-      0 -> raise "configured storage default ignored"
-    end
-    IO.puts("default_cleanup=ok")
-    """
-
-    assert {output, 0} = fresh_vm(script, [root])
-
-    assert output =~ "default_cleanup=ok"
   end
 
   def host(table, %Jido.Chat.WhatsApp.Storage.Request{binding: binding, request: request}, _) do

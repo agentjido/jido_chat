@@ -151,7 +151,7 @@ defmodule Jido.Chat.WhatsApp.StorageLifecycleTest do
   test "partial protocol startup failure leaves no registered connection", %{config: config, table: table} do
     :ets.insert(table, {:fail_second_read, true})
     assert {:error, _} = AmarulaClient.connect(config, [])
-    eventually(fn -> Amarula.whereis(config.profile) == nil end)
+    await_unregistered(config.profile)
     assert DynamicSupervisor.count_children(Amarula.Supervisor.connections_supervisor()).active == 0
   end
 
@@ -162,7 +162,7 @@ defmodule Jido.Chat.WhatsApp.StorageLifecycleTest do
     assert :ok = AmarulaClient.logout(conn, [])
     assert :error = Store.get(table, config.profile, :session, "key")
     assert {:ok, "session"} = Store.get(table, "other", :session, "key")
-    eventually(fn -> Amarula.whereis(config.profile) == nil end)
+    await_unregistered(config.profile)
   end
 
   @tag capture_log: true
@@ -170,11 +170,11 @@ defmodule Jido.Chat.WhatsApp.StorageLifecycleTest do
     config = Map.merge(config, %{sync_history: false, sync_full_history: false})
     assert {:ok, conn} = AmarulaClient.connect(config, [])
     old = GenServer.whereis(conn)
-    ref = Process.monitor(old)
+    {:parent, supervisor} = Process.info(old, :parent)
+    {id, ^old, _, _} = List.keyfind(Supervisor.which_children(supervisor), old, 1)
     Process.exit(old, :kill)
-    assert_receive {:DOWN, ^ref, :process, ^old, :killed}
-    replacement = await_replacement(conn, old, 100)
-    assert is_pid(replacement)
+    replacement = Jido.Chat.Await.restarted(supervisor, id, old)
+    assert GenServer.whereis(conn) == replacement
     assert {:ok, []} = AmarulaClient.account_jids(conn)
     actual = Amarula.Connection.get_conn(conn).config
     refute actual.sync_history
@@ -222,7 +222,7 @@ defmodule Jido.Chat.WhatsApp.StorageLifecycleTest do
     assert_receive {:event, %{status: :failed}}
     refute_receive {:event, %{status: :connected}}
     assert ConnectionWorker.status(worker).qr == nil
-    eventually(fn -> Amarula.whereis(config.profile) == nil end)
+    await_unregistered(config.profile)
   end
 
   test "reconnect rotates attempt, retains config, and stop releases ownership", %{config: config} do
@@ -239,7 +239,7 @@ defmodule Jido.Chat.WhatsApp.StorageLifecycleTest do
     send(worker, {:transport_event, old.attempt_id, :connection_update, %{connection: :open}})
     assert ConnectionWorker.status(worker).status == :connecting
     :ok = stop_supervised(ConnectionWorker)
-    eventually(fn -> Amarula.whereis(config.profile) == nil end)
+    await_unregistered(config.profile)
   end
 
   @tag capture_log: true
@@ -256,7 +256,7 @@ defmodule Jido.Chat.WhatsApp.StorageLifecycleTest do
     assert :ok = ConnectionWorker.reconnect(worker)
     assert :ok = ConnectionWorker.logout(worker)
     assert ConnectionWorker.status(worker).status == :logged_out
-    eventually(fn -> Amarula.whereis(config.profile) == nil end)
+    await_unregistered(config.profile)
   end
 
   test "adapter logout isolates a running sibling and preserves shutdown storage", %{
@@ -287,7 +287,7 @@ defmodule Jido.Chat.WhatsApp.StorageLifecycleTest do
     assert ConnectionWorker.status(selected).status == :logged_out
     assert :error = Store.get(table, profile, :creds, :self)
     assert :error = Store.get(table, profile, :session, "key")
-    eventually(fn -> Amarula.whereis(profile) == nil end)
+    await_unregistered(profile)
     assert Process.alive?(sibling_conn)
     assert Amarula.whereis(sibling_profile) == sibling_conn
     assert ConnectionWorker.status(sibling).status == :connected
@@ -295,7 +295,7 @@ defmodule Jido.Chat.WhatsApp.StorageLifecycleTest do
     assert {:ok, "sibling"} = Store.get(table, sibling_profile, :session, "key")
 
     assert :ok = stop_supervised("sibling")
-    eventually(fn -> Amarula.whereis(sibling_profile) == nil end)
+    await_unregistered(sibling_profile)
     assert {:ok, ^sibling_creds} = Store.get(table, sibling_profile, :creds, :self)
     assert {:ok, "sibling"} = Store.get(table, sibling_profile, :session, "key")
   end
@@ -333,16 +333,5 @@ defmodule Jido.Chat.WhatsApp.StorageLifecycleTest do
     assert_receive {:DOWN, ^ref, :process, ^pid, _}
     assert {:error, :identity_unavailable} = AmarulaClient.account_jids(pid)
     assert {:error, :connection_unavailable} = AmarulaClient.health(pid)
-  end
-
-  defp await_replacement(conn, old, retries) do
-    eventually(
-      fn ->
-        pid = GenServer.whereis(conn)
-        if is_pid(pid) and pid != old, do: pid
-      end,
-      retries + 1,
-      10
-    )
   end
 end

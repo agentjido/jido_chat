@@ -1,5 +1,5 @@
 defmodule Jido.Chat.RuntimeManagerTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Jido.Chat.Runtime.Room
   alias Jido.Chat.Runtime.Storage.Memory
@@ -677,57 +677,22 @@ defmodule Jido.Chat.RuntimeManagerTest do
 
   defp plugin(agent, provider), do: Enum.find(agent.plugins, &(&1.provider == provider))
 
-  defp await_new_manager(first_manager, attempts \\ 100)
+  defp await_new_manager(first_manager), do: await_new_runtime_manager(first_manager, Runtime)
 
-  defp await_new_manager(_first_manager, 0), do: flunk("manager did not restart")
-
-  defp await_new_manager(first_manager, attempts) do
-    case Process.whereis(RuntimeSupervisor.manager_name(Runtime)) do
-      nil ->
-        Process.sleep(10)
-        await_new_manager(first_manager, attempts - 1)
-
-      ^first_manager ->
-        Process.sleep(10)
-        await_new_manager(first_manager, attempts - 1)
-
-      manager ->
-        manager
-    end
+  defp await_new_runtime_manager(first_manager, runtime) do
+    Jido.Chat.Await.until(RuntimeSupervisor.supervisor_name(runtime), fn ->
+      manager = Process.whereis(RuntimeSupervisor.manager_name(runtime))
+      manager not in [nil, first_manager] && manager
+    end)
   end
 
-  defp await_new_runtime_manager(first_manager, runtime, attempts \\ 100)
-
-  defp await_new_runtime_manager(_first_manager, _runtime, 0),
-    do: flunk("manager did not restart")
-
-  defp await_new_runtime_manager(first_manager, runtime, attempts) do
-    case Process.whereis(RuntimeSupervisor.manager_name(runtime)) do
-      nil ->
-        Process.sleep(10)
-        await_new_runtime_manager(first_manager, runtime, attempts - 1)
-
-      ^first_manager ->
-        Process.sleep(10)
-        await_new_runtime_manager(first_manager, runtime, attempts - 1)
-
-      manager ->
-        manager
-    end
-  end
-
-  defp await_room_pid(first, attempts \\ 100)
-
-  defp await_room_pid(_first, 0), do: flunk("room was not restored")
-
-  defp await_room_pid(first, attempts) do
-    case Runtime.room_runtime_status("team") do
-      {:ok, %{state: :running, pid: pid}} when pid != first ->
-        pid
-
-      _other ->
-        Process.sleep(10)
-        await_room_pid(first, attempts - 1)
-    end
+  # Reconciliation runs in the manager on its timer.
+  defp await_room_pid(first) do
+    Jido.Chat.Await.until(RuntimeSupervisor.manager_name(Runtime), fn ->
+      case Runtime.room_runtime_status("team") do
+        {:ok, %{state: :running, pid: pid}} when pid != first -> pid
+        _other -> false
+      end
+    end)
   end
 end

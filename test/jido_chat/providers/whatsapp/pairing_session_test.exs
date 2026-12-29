@@ -1,8 +1,6 @@
 defmodule Jido.Chat.WhatsApp.PairingSessionTest do
   use ExUnit.Case, async: false
 
-  import Jido.Chat.WhatsApp.TestHelpers
-
   alias Jido.Chat.WhatsApp
   alias Jido.Chat.WhatsApp.Pairing.Request
   alias Jido.Chat.WhatsApp.Storage.{Mnesia, Split, Temporary}
@@ -144,14 +142,17 @@ defmodule Jido.Chat.WhatsApp.PairingSessionTest do
     :ok = Temporary.put(Temporary.new(options), config.profile, :creds, :self, %{paired: true})
     send(opts[:observer], {:connection, config, self()})
     send(opts[:parent], {:amarula, :connection_update, %{connection: :open}})
-    {:ok, self()}
+    # The connection is opaque to the worker; the observer learns of identity reads.
+    {:ok, opts[:observer]}
   end
 
   def stop(_, _), do: :ok
   def logout(_, _), do: :ok
 
-  def account_identity(_),
-    do: {:ok, %{phone_number: "+15550001", display_name: "Account", account_jids: ["15550001@s.whatsapp.net"]}}
+  def account_identity(observer) do
+    send(observer, {:identity_read, self()})
+    {:ok, %{phone_number: "+15550001", display_name: "Account", account_jids: ["15550001@s.whatsapp.net"]}}
+  end
 
   def persist(host, request) do
     Agent.get_and_update(host, fn state ->
@@ -182,6 +183,11 @@ defmodule Jido.Chat.WhatsApp.PairingSessionTest do
 
   defp command(pid, op), do: command(pid, op, :operator)
 
-  defp assert_authenticatable(pid),
-    do: eventually(fn -> match?({:ok, %{phase: :authenticated}}, command(pid, :status)) end)
+  # The identity reader sends its result to the worker before it exits.
+  defp assert_authenticatable(pid) do
+    assert_receive {:identity_read, reader}
+    ref = Process.monitor(reader)
+    assert_receive {:DOWN, ^ref, :process, ^reader, _}
+    assert {:ok, %{phase: :authenticated}} = command(pid, :status)
+  end
 end

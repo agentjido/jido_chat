@@ -83,21 +83,7 @@ defmodule Jido.Chat.OperationAdapterTest do
 
   for {_, {definition, operation, _, shape, _}} <- Jido.Chat.Operations.Definitions.all() do
     test "#{operation} receives its full request Signal and returns a typed result Signal" do
-      client = client()
-      request = Factories.operation_request(client, unquote(operation))
-      response = provider_return(unquote(shape))
-
-      result =
-        Assertions.assert_operation_success(
-          Jido.Chat.execute(client, request, options: [observer: self(), provider_return: response, stream: ["hello"]])
-        )
-
-      assert result.type == unquote(definition).type() <> ".completed"
-      assert result.data["operation"] == unquote(definition).type()
-      assert result.data["request_id"] == request.data["request_id"]
-      assert_receive {:provider, unquote(operation), ^request, ^client}
-      Assertions.assert_json_round_trip(result)
-      assert is_map(Jido.Joi.to_json_schema(unquote(definition).schema()))
+      assert_operation(unquote(definition), unquote(operation), unquote(shape))
     end
   end
 
@@ -204,5 +190,24 @@ defmodule Jido.Chat.OperationAdapterTest do
              "room_id" => "room/1",
              "text" => "hello"
            }).type == Signal.SendMessage.type()
+  end
+
+  # One body for every generated test keeps the file quick to compile.
+  defp assert_operation(definition, operation, shape) do
+    client = client()
+    request = Factories.operation_request(client, operation)
+    response = provider_return(shape)
+
+    result =
+      Assertions.assert_operation_success(
+        Jido.Chat.execute(client, request, options: [observer: self(), provider_return: response, stream: ["hello"]])
+      )
+
+    assert result.type == definition.type() <> ".completed"
+    assert result.data["operation"] == definition.type()
+    assert result.data["request_id"] == request.data["request_id"]
+    assert_receive {:provider, ^operation, ^request, ^client}
+    Assertions.assert_json_round_trip(result)
+    assert is_map(Jido.Joi.to_json_schema(definition.schema()))
   end
 end

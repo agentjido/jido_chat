@@ -1,5 +1,5 @@
 defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Jido.Chat.Teams.Auth.JwtVerifier
 
@@ -7,12 +7,13 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
   @service_url "https://smba.trafficmanager.net/amer/"
   @now 1_787_137_200
 
-  setup do
+  # RSA key generation is slow and the keys are immutable, so tests share them.
+  setup_all do
     private_key = JOSE.JWK.generate_key({:rsa, 2048})
     {_key_info, public_key} = JOSE.JWK.to_public_map(private_key)
     public_key = Map.merge(public_key, %{"kid" => "test-key", "alg" => "RS256", "use" => "sig"})
 
-    {:ok, private_key: private_key, jwks: [public_key]}
+    {:ok, private_key: private_key, other_key: JOSE.JWK.generate_key({:rsa, 2048}), jwks: [public_key]}
   end
 
   test "accepts a valid Bot Connector token", ctx do
@@ -147,7 +148,6 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
 
   test "rejects a non-bearer header and a token signed by another key", ctx do
     signed = token(ctx.private_key, valid_claims())
-    other_key = JOSE.JWK.generate_key({:rsa, 2048})
 
     for header <- ["Basic abc", "Bearer", signed] do
       request = %{headers: %{"authorization" => header}, payload: %{"serviceUrl" => @service_url}}
@@ -157,7 +157,7 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
     end
 
     assert {:error, :invalid_signature} =
-             JwtVerifier.verify(request(token(other_key, valid_claims())),
+             JwtVerifier.verify(request(token(ctx.other_key, valid_claims())),
                app_id: @app_id,
                jwks: [%{"kty" => "broken"} | ctx.jwks],
                now: @now
@@ -205,7 +205,7 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
   test "fetches the keys again when the token names a key the cache does not hold", ctx do
     start_supervised!(JwtVerifier)
     Process.put(:test_pid, self())
-    rotated = JOSE.JWK.generate_key({:rsa, 2048})
+    rotated = ctx.other_key
     {_info, rotated_public} = JOSE.JWK.to_public_map(rotated)
     rotated_public = Map.merge(rotated_public, %{"kid" => "rotated-key", "alg" => "RS256"})
     url = "https://keys.test/#{System.unique_integer([:positive])}"
@@ -239,7 +239,7 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
     assert :ok = JwtVerifier.verify(request(token(ctx.private_key, valid_claims())), opts)
     assert_received {:keys_request, ^url}
 
-    unknown = request(token(JOSE.JWK.generate_key({:rsa, 2048}), valid_claims(), "unknown-key"))
+    unknown = request(token(ctx.other_key, valid_claims(), "unknown-key"))
     assert {:error, :invalid_signature} = JwtVerifier.verify(unknown, opts)
     refute_received {:keys_request, _}
   end
@@ -255,7 +255,7 @@ defmodule Jido.Chat.Teams.Auth.JwtVerifierTest do
     :ets.insert(:jido_chat_teams_openid_keys_cache, {url, ctx.jwks, now + 3_600, now - 120})
     Process.put(:keys_response, {:ok, %Req.Response{status: 503, body: "down"}})
 
-    unknown = request(token(JOSE.JWK.generate_key({:rsa, 2048}), valid_claims(), "unknown-key"))
+    unknown = request(token(ctx.other_key, valid_claims(), "unknown-key"))
     assert {:error, {:openid_keys_error, 503, "down"}} = JwtVerifier.verify(unknown, opts)
     assert_received {:keys_request, ^url}
 

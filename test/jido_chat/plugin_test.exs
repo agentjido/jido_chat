@@ -1,5 +1,5 @@
 defmodule Jido.Chat.PluginTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   @moduletag capture_log: true
 
   # This adapter has no Telegram dependency and performs no network calls.
@@ -69,18 +69,11 @@ defmodule Jido.Chat.PluginTest do
     Jido.Chat.Signal.Policy.new!(Jido.Chat.Signal.MessageReceived, data, source: client.source)
   end
 
-  defp delivery(server, type, tries \\ 200)
-  defp delivery(_server, _type, 0), do: flunk("result did not reach the Agent")
-
-  defp delivery(server, type, tries) do
-    agent = Jido.AgentServer.snapshot(server).agent
-
-    if agent.state.last_delivery == type do
-      agent
-    else
-      Process.sleep(10)
-      delivery(server, type, tries - 1)
-    end
+  defp delivery(server, type) do
+    Jido.Chat.Await.until(server, fn ->
+      agent = Jido.AgentServer.snapshot(server).agent
+      agent.state.last_delivery == type && agent
+    end)
   end
 
   test "results return to the same Agent partition" do

@@ -1,5 +1,5 @@
 defmodule Jido.Chat.SensorCoverageTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   alias Jido.Chat.{Client, Sensor}
 
   defmodule KeyedSource do

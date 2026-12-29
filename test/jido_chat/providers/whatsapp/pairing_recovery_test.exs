@@ -116,21 +116,11 @@ defmodule Jido.Chat.WhatsApp.PairingRecoveryTest do
     await_identity(c)
   end
 
+  # The identity reader sends its result to the worker before it exits.
   defp await_identity(c) do
-    assert eventually(fn -> ConnectionWorker.status(c.worker).identity_status != :pending end)
-  end
-
-  defp eventually(fun, attempts \\ 100) do
-    case fun.() do
-      result when result not in [false, nil] ->
-        result
-
-      _ when attempts > 1 ->
-        Process.sleep(10)
-        eventually(fun, attempts - 1)
-
-      _ ->
-        false
-    end
+    assert_receive {:identity_read, reader}
+    ref = Process.monitor(reader)
+    assert_receive {:DOWN, ^ref, :process, ^reader, _}
+    ConnectionWorker.status(c.worker)
   end
 end

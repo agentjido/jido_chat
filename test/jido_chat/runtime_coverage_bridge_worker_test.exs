@@ -1,5 +1,5 @@
 defmodule Jido.Chat.RuntimeCoverageBridgeWorkerTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   @moduletag capture_log: true
 
   alias Jido.Chat.Runtime.Bridge.Worker
@@ -148,28 +148,35 @@ defmodule Jido.Chat.RuntimeCoverageBridgeWorkerTest do
     send(task_c, :release)
 
     for id <- ["before-a", "before-b", "before-c"] do
-      await(fn -> match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, id)) end)
+      Jido.Chat.Await.until(@storage, fn -> match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, id)) end)
       assert {:ok, %{status: :unknown, last_error: :operation_failed}} = Memory.get_work(@storage, id)
     end
   end
 
   test "an interrupted claim returns to pending and is retried", context do
-    worker = start_worker(gate: true, limit: 1)
+    # The test triggers the retry itself after observing the pending state.
+    worker = start_worker(gate: true, limit: 1, recovery_retry_ms: 60_000)
 
     assert :ok = Worker.enqueue(worker, inbound(context, "before-interrupted"))
     assert_receive {:blocked, first_task, "before-interrupted"}, 1_000
     Process.exit(first_task, :kill)
 
-    await(fn -> match?({:ok, %{status: :pending}}, Memory.get_work(@storage, "before-interrupted")) end)
+    Jido.Chat.Await.until(@storage, fn ->
+      match?({:ok, %{status: :pending}}, Memory.get_work(@storage, "before-interrupted"))
+    end)
 
     assert {:ok, %{status: :pending, last_error: :worker_exit, lease_owner: nil}} =
              Memory.get_work(@storage, "before-interrupted")
 
-    assert_receive {:blocked, second_task, "before-interrupted"}, 3_000
+    send(worker, :recover_expired_claims)
+    assert_receive {:blocked, second_task, "before-interrupted"}
     refute second_task == first_task
     send(second_task, :release)
 
-    await(fn -> match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, "before-interrupted")) end)
+    Jido.Chat.Await.until(@storage, fn ->
+      match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, "before-interrupted"))
+    end)
+
     assert Process.alive?(worker)
   end
 
@@ -181,10 +188,14 @@ defmodule Jido.Chat.RuntimeCoverageBridgeWorkerTest do
     assert {:ok, %{status: :submitted}} = Memory.get_work(@storage, "after-interrupted")
     Process.exit(task, :kill)
 
-    await(fn -> match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, "after-interrupted")) end)
+    Jido.Chat.Await.until(@storage, fn ->
+      match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, "after-interrupted"))
+    end)
+
     assert {:ok, %{status: :unknown, last_error: :worker_exit}} = Memory.get_work(@storage, "after-interrupted")
     assert :ok = Worker.recover(worker)
-    refute_receive {:blocked, _task, "after-interrupted"}, 200
+    assert_idle(worker)
+    refute_received {:blocked, _task, "after-interrupted"}
   end
 
   test "queued work claimed elsewhere before dispatch is skipped", context do
@@ -204,9 +215,13 @@ defmodule Jido.Chat.RuntimeCoverageBridgeWorkerTest do
              })
 
     send(task, :release)
-    await(fn -> match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, "before-owner")) end)
 
-    refute_receive {:blocked, _task, "before-elsewhere"}, 200
+    Jido.Chat.Await.until(@storage, fn ->
+      match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, "before-owner"))
+    end)
+
+    assert_idle(worker)
+    refute_received {:blocked, _task, "before-elsewhere"}
 
     assert {:ok, %{status: :claimed, lease_owner: "other-node", lease_expires_at: ^lease}} =
              Memory.get_work(@storage, "before-elsewhere")
@@ -215,7 +230,7 @@ defmodule Jido.Chat.RuntimeCoverageBridgeWorkerTest do
   test "unexpired claims from another owner are reclaimed in lease order", context do
     now = System.system_time(:millisecond)
 
-    for {id, expires_at} <- [{"before-late", now + 500}, {"before-early", now + 250}] do
+    for {id, expires_at} <- [{"before-late", now + 200}, {"before-early", now + 100}] do
       work =
         context
         |> inbound(id)
@@ -224,9 +239,9 @@ defmodule Jido.Chat.RuntimeCoverageBridgeWorkerTest do
       assert {:ok, ^work} = Memory.put_work(@storage, work)
     end
 
-    _worker = start_worker(gate: true, limit: 2)
-
-    refute_receive {:blocked, _task, _id}, 150
+    worker = start_worker(gate: true, limit: 2)
+    assert_idle(worker)
+    refute_received {:blocked, _task, _id}
     assert_receive {:blocked, early, "before-early"}, 1_000
     refute_received {:blocked, _task, "before-late"}
     assert {:ok, %{status: :claimed, lease_owner: "dead-node"}} = Memory.get_work(@storage, "before-late")
@@ -235,7 +250,7 @@ defmodule Jido.Chat.RuntimeCoverageBridgeWorkerTest do
     for task <- [early, late], do: send(task, :release)
 
     for id <- ["before-early", "before-late"] do
-      await(fn -> match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, id)) end)
+      Jido.Chat.Await.until(@storage, fn -> match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, id)) end)
     end
   end
 
@@ -295,7 +310,9 @@ defmodule Jido.Chat.RuntimeCoverageBridgeWorkerTest do
     assert_receive {:blocked, task, "before-unlisted"}, 1_000
     send(task, :release)
 
-    await(fn -> match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, "before-unlisted")) end)
+    Jido.Chat.Await.until(@storage, fn ->
+      match?({:ok, %{status: :unknown}}, Memory.get_work(@storage, "before-unlisted"))
+    end)
   end
 
   defp start_worker(opts \\ []) do
@@ -310,7 +327,8 @@ defmodule Jido.Chat.RuntimeCoverageBridgeWorkerTest do
       worker_data(
         storage: {GateStorage, resource},
         limit: Keyword.get(opts, :limit, 2),
-        queue_limit: Keyword.get(opts, :queue_limit, 10)
+        queue_limit: Keyword.get(opts, :queue_limit, 10),
+        recovery_retry_ms: Keyword.get(opts, :recovery_retry_ms, 10)
       )
 
     start_supervised!(Supervisor.child_spec({Worker, data}, id: :coverage_worker))
@@ -329,7 +347,8 @@ defmodule Jido.Chat.RuntimeCoverageBridgeWorkerTest do
         mappings: [],
         limit: 2,
         queue_limit: 10,
-        lease_ms: 60_000
+        lease_ms: 60_000,
+        recovery_retry_ms: 10
       },
       Map.new(overrides)
     )
@@ -369,13 +388,6 @@ defmodule Jido.Chat.RuntimeCoverageBridgeWorkerTest do
 
   defp signal(id), do: Jido.Signal.new!("test.chat.coverage", %{"id" => id}, source: "urn:test:chat")
 
-  defp await(check, remaining \\ 300)
-  defp await(_check, 0), do: flunk("worker did not settle")
-
-  defp await(check, remaining) do
-    unless check.() do
-      Process.sleep(10)
-      await(check, remaining - 1)
-    end
-  end
+  # A started task registers in the worker before the worker handles anything else.
+  defp assert_idle(worker), do: assert(:sys.get_state(worker).active == %{})
 end

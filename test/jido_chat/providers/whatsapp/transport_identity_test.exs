@@ -58,4 +58,9 @@ defmodule Jido.Chat.WhatsApp.TransportIdentityTest do
     conn = protocol(%{blocked: true})
     assert {:error, :timeout} = AmarulaClient.account_identity(conn)
   end
+
+  test "an unresponsive connection state read times out" do
+    conn = spawn_link(fn -> receive(do: (:never -> :ok)) end)
+    assert {:error, :timeout} = AmarulaClient.account_identity(conn)
+  end
 end

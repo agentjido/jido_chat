@@ -1,5 +1,5 @@
 defmodule Jido.Chat.RuntimeRoomTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   @moduletag capture_log: true
 
   alias Jido.Chat.{Content, Message, Post}
@@ -76,7 +76,7 @@ defmodule Jido.Chat.RuntimeRoomTest do
     assert {:ok, %Jido.AgentServer.TurnResult{status: :committed}} =
              Jido.call(context.jido, context.room, request, context: %{actor: "operator"})
 
-    await(fn ->
+    Jido.Chat.Await.until([context.pid | participants], fn ->
       length(state(context.pid).room.messages) == 3 and
         Enum.all?(participants, &(length(state(&1).participation.received) == 3))
     end)
@@ -164,7 +164,7 @@ defmodule Jido.Chat.RuntimeRoomTest do
     assert {:ok, %Jido.AgentServer.TurnResult{status: :committed}} =
              Jido.call(context.jido, context.room, post_signal(Post.text("Real")), context: %{actor: "operator"})
 
-    await(fn -> length(state(pid).participation.received) == 1 end)
+    Jido.Chat.Await.until(pid, fn -> length(state(pid).participation.received) == 1 end)
     [real] = state(context.pid).room.messages
     assert {:ok, %Jido.AgentServer.TurnResult{status: :committed}} = Jido.call(context.jido, alice, real)
 
@@ -181,7 +181,8 @@ defmodule Jido.Chat.RuntimeRoomTest do
     monitor = Process.monitor(bus)
     assert :ok = Jido.Chat.Runtime.Room.stop_agent(context.jido, context.room)
     assert_receive {:DOWN, ^monitor, :process, ^bus, _}
-    await(fn -> match?({:error, _}, Jido.Signal.Bus.whereis(name, jido: context.jido)) end)
+    Jido.Chat.Await.registry_synced(Jido.Signal.Registry)
+    assert {:error, :not_found} = Jido.Signal.Bus.whereis(name, jido: context.jido)
   end
 
   defp post_signal(post, mentions \\ [], opts \\ []) do
@@ -268,14 +269,4 @@ defmodule Jido.Chat.RuntimeRoomTest do
   end
 
   defp state(pid), do: Jido.AgentServer.snapshot(pid).agent.state
-
-  defp await(check, remaining \\ 300)
-  defp await(_check, 0), do: flunk("room did not settle")
-
-  defp await(check, remaining) do
-    unless check.() do
-      Process.sleep(10)
-      await(check, remaining - 1)
-    end
-  end
 end

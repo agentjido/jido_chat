@@ -1,5 +1,5 @@
 defmodule Jido.Chat.RuntimeCoverageManagerTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   @moduletag capture_log: true
 
   alias Jido.Chat.Runtime.Connection.Declaration, as: ConnectionDeclaration
@@ -400,17 +400,10 @@ defmodule Jido.Chat.RuntimeCoverageManagerTest do
     start_supervised!({runtime, Keyword.put_new(opts, :reconcile_interval, :infinity)})
   end
 
-  defp await_manager(runtime, previous, attempts \\ 100)
-  defp await_manager(_runtime, _previous, 0), do: flunk("manager did not restart")
-
-  defp await_manager(runtime, previous, attempts) do
-    case Process.whereis(RuntimeSupervisor.manager_name(runtime)) do
-      pid when is_pid(pid) and pid != previous ->
-        pid
-
-      _other ->
-        Process.sleep(10)
-        await_manager(runtime, previous, attempts - 1)
-    end
+  defp await_manager(runtime, previous) do
+    Jido.Chat.Await.until(RuntimeSupervisor.supervisor_name(runtime), fn ->
+      manager = Process.whereis(RuntimeSupervisor.manager_name(runtime))
+      manager not in [nil, previous] && manager
+    end)
   end
 end

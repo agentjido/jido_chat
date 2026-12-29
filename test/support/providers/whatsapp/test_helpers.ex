@@ -84,18 +84,15 @@ defmodule Jido.Chat.WhatsApp.TestHelpers do
 
   defp value(map, keys), do: Enum.find_value(keys, &Map.get(map, &1))
 
-  def eventually(fun, attempts \\ 100, interval \\ 5) do
-    case fun.() do
-      result when result not in [false, nil] ->
-        result
-
-      _ when attempts > 1 ->
-        Process.sleep(interval)
-        eventually(fun, attempts - 1, interval)
-
-      _ ->
-        flunk("condition did not settle after polling")
+  @doc "Waits for the profile's connection to exit and leave Amarula's profile registry."
+  def await_unregistered(profile) do
+    if pid = Amarula.whereis(profile) do
+      ref = Process.monitor(pid)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}
     end
+
+    Jido.Chat.Await.registry_synced(Amarula.ProfileRegistry)
+    assert Amarula.whereis(profile) == nil
   end
 
   def fresh_vm(script, args \\ [], opts \\ []) do

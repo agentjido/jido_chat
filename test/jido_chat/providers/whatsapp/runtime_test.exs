@@ -96,7 +96,7 @@ defmodule Jido.Chat.WhatsApp.RuntimeTest do
     ref = Process.monitor(GenServer.whereis(state.conn))
     assert :ok = stop_supervised({:whatsapp_connection_worker, "first"})
     assert_receive {:DOWN, ^ref, :process, _, _}
-    eventually(fn -> Amarula.whereis("first") == nil end)
+    await_unregistered("first")
     assert Process.whereis(Amarula.Supervisor) == runtime
     assert is_pid(start_listener("first", config))
   end
@@ -116,6 +116,7 @@ defmodule Jido.Chat.WhatsApp.RuntimeTest do
   end
 
   test "startup refuses a live host-owned Amarula runtime instead of adopting it" do
+    short_runtime_wait()
     :ok = stop_runtime()
     host_runtime = start_supervised!(Amarula.Supervisor)
     Process.flag(:trap_exit, true)
@@ -130,6 +131,7 @@ defmodule Jido.Chat.WhatsApp.RuntimeTest do
     ref = Process.monitor(GenServer.whereis(conn))
     assert :ok = stop_runtime()
     assert_receive {:DOWN, ^ref, :process, _, _}
+    short_runtime_wait()
     assert Process.whereis(Amarula.Supervisor) == nil
     assert Process.whereis(RuntimeHealth) == nil
     assert {:error, :runtime_unavailable} = AmarulaClient.connect(Map.put(config, :profile, "first"), [])
@@ -149,16 +151,6 @@ defmodule Jido.Chat.WhatsApp.RuntimeTest do
 
   defp await_listener(profile, previous) do
     {:ok, supervisor} = ExUnit.fetch_test_supervisor()
-
-    eventually(
-      fn ->
-        case List.keyfind(Supervisor.which_children(supervisor), {:whatsapp_connection_worker, profile}, 0) do
-          {_, pid, _, _} when is_pid(pid) and pid != previous -> pid
-          _ -> false
-        end
-      end,
-      500,
-      10
-    )
+    Jido.Chat.Await.restarted(supervisor, {:whatsapp_connection_worker, profile}, previous)
   end
 end

@@ -1,5 +1,4 @@
 defmodule Jido.Chat.WhatsApp.ManagedStorageTest do
-  import Jido.Chat.WhatsApp.TestHelpers
   use ExUnit.Case, async: false
 
   alias Jido.Chat.WhatsApp.ConnectionWorker
@@ -67,9 +66,11 @@ defmodule Jido.Chat.WhatsApp.ManagedStorageTest do
     assert %{status: :failed} = ConnectionWorker.status(managed)
     assert Process.alive?(other)
     assert {:error, :storage_unavailable} = ConnectionWorker.logout(managed)
-    refute_receive {:connected, "managed", _}, 250
+    retry_storage_now(managed)
+    refute_received {:connected, "managed", _}
     start_supervised!({Mnesia, max_value_bytes: 64, max_scope_bytes: 200})
-    assert_receive {:connected, "managed", connection}, 1_000
+    retry_storage_now(managed)
+    assert_receive {:connected, "managed", connection}
     refute connection == old_connection
     assert Process.alive?(managed)
     send(connection, {:amarula, :connection_update, %{qr: "fresh"}})
@@ -84,9 +85,11 @@ defmodule Jido.Chat.WhatsApp.ManagedStorageTest do
     managed = worker(:late, {Mnesia, scope: :late})
     assert %{status: :failed} = ConnectionWorker.status(managed)
     assert {:error, :storage_unavailable} = ConnectionWorker.reconnect(managed)
-    refute_receive {:connected, "late", _}, 250
+    retry_storage_now(managed)
+    refute_received {:connected, "late", _}
     start_supervised!({Mnesia, max_value_bytes: 64, max_scope_bytes: 200})
-    assert_receive {:connected, "late", _}, 1_000
+    retry_storage_now(managed)
+    assert_receive {:connected, "late", _}
     assert Process.alive?(managed)
   end
 
@@ -103,12 +106,13 @@ defmodule Jido.Chat.WhatsApp.ManagedStorageTest do
 
     stop_supervised!(Mnesia)
     start_supervised!({Mnesia, max_value_bytes: 64, max_scope_bytes: 200})
-
-    assert_receive {:connected, "sibling", new_sibling_connection}, 1_000
+    retry_storage_now(sibling)
+    assert_receive {:connected, "sibling", new_sibling_connection}
     refute new_sibling_connection == old_sibling_connection
     assert Process.alive?(sibling)
-    refute_receive {:connected, "logged_out", _}, 250
     assert %{status: :logged_out} = ConnectionWorker.status(managed)
+    refute_received {:connected, "logged_out", _}
+    refute_retry_scheduled(managed)
 
     assert :ok = ConnectionWorker.reconnect(managed)
     assert_receive {:connected, "logged_out", _}
@@ -117,7 +121,8 @@ defmodule Jido.Chat.WhatsApp.ManagedStorageTest do
 
     stop_supervised!(Mnesia)
     start_supervised!({Mnesia, max_value_bytes: 64, max_scope_bytes: 200})
-    assert_receive {:connected, "logged_out", _}, 1_000
+    retry_storage_now(managed)
+    assert_receive {:connected, "logged_out", _}
   end
 
   test "explicit reconnect after logout waits for unavailable storage" do
@@ -127,10 +132,12 @@ defmodule Jido.Chat.WhatsApp.ManagedStorageTest do
     stop_supervised!(Mnesia)
 
     assert {:error, :storage_unavailable} = ConnectionWorker.reconnect(managed)
-    refute_receive {:connected, "resume", _}, 250
+    retry_storage_now(managed)
+    refute_received {:connected, "resume", _}
 
     start_supervised!({Mnesia, max_value_bytes: 64, max_scope_bytes: 200})
-    assert_receive {:connected, "resume", _}, 1_000
+    retry_storage_now(managed)
+    assert_receive {:connected, "resume", _}
   end
 
   test "watch and unwatch are idempotent and permit resubscription" do
@@ -157,12 +164,14 @@ defmodule Jido.Chat.WhatsApp.ManagedStorageTest do
     assert_receive {:lifecycle, %{profile: "failing", event: :storage_unavailable}}
 
     storage = start_supervised!({Mnesia, max_value_bytes: 64, max_scope_bytes: 200})
+    retry_storage_now(managed)
 
-    assert_receive {:connect_attempt, "failing"}, 1_000
-    assert_receive {:lifecycle, %{profile: "failing", event: :error, status: :failed}}, 1_000
+    assert_receive {:connect_attempt, "failing"}
+    assert_receive {:lifecycle, %{profile: "failing", event: :error, status: :failed}}
     # Repeated linked-device connects risk an account ban, so there is no retry loop.
-    refute_receive {:connect_attempt, "failing"}, 500
     assert %{status: :failed} = ConnectionWorker.status(managed)
+    refute_received {:connect_attempt, "failing"}
+    refute_retry_scheduled(managed)
     assert Process.alive?(managed)
     {:monitors, monitors} = Process.info(storage, :monitors)
     assert Enum.count(monitors, &(&1 == {:process, managed})) == 0
@@ -188,35 +197,6 @@ defmodule Jido.Chat.WhatsApp.ManagedStorageTest do
     refute Process.whereis(Mnesia)
   end
 
-  test "strict RAM policy rejects host disk schema while coexistence preserves host data" do
-    directory = Path.join(System.tmp_dir!(), "whatsapp-schema-#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf!(directory) end)
-
-    script = """
-    Process.flag(:trap_exit, true)
-    alias Jido.Chat.WhatsApp.Storage.Mnesia, as: Store
-    Application.put_env(:mnesia, :dir, String.to_charlist(#{inspect(directory)}))
-    :ok = :mnesia.create_schema([node()])
-    {:ok, _} = Application.ensure_all_started(:mnesia)
-    {:atomic, :ok} = :mnesia.create_table(:host_records, attributes: [:key, :value], disc_copies: [node()])
-    :ok = :mnesia.dirty_write({:host_records, :key, "host"})
-    {:error, :invalid_storage_configuration} = Store.start_link(require_ram_schema: true)
-    false = :jido_chat_whatsapp_sessions in :mnesia.system_info(:tables)
-    {:ok, owner} = Store.start_link(require_ram_schema: false)
-    {:ok, _} = Store.ready()
-    :ram_copies = :mnesia.table_info(:jido_chat_whatsapp_sessions, :storage_type)
-    [] = :mnesia.table_info(:jido_chat_whatsapp_sessions, :disc_copies)
-    GenServer.stop(owner)
-    [{:host_records, :key, "host"}] = :mnesia.dirty_read(:host_records, :key)
-    :yes = :mnesia.system_info(:is_running)
-    IO.puts("HOST_SCHEMA_PRESERVED")
-    """
-
-    {output, status} = fresh_vm(script, [], paths: [Application.app_dir(:jido_chat, "ebin")])
-    assert status == 0, output
-    assert output =~ "HOST_SCHEMA_PRESERVED"
-  end
-
   def connect(config, _) do
     send(config.observer, {:connected, config.profile, self()})
     {:ok, self()}
@@ -229,6 +209,18 @@ defmodule Jido.Chat.WhatsApp.ManagedStorageTest do
   def logout(_, _), do: :ok
   def sink(_, _), do: :ok
   def discard(_, _, _), do: :ok
+
+  # Runs the worker's pending readiness retry now instead of waiting for its
+  # timer. Connects run inside the worker, so the status call delivers any connect.
+  defp retry_storage_now(worker) do
+    # When the worker's own timer already fired, its retry has already run.
+    with %{storage_retry: token} when is_reference(token) <- :sys.get_state(worker),
+         do: send(worker, {:retry_storage, token})
+
+    ConnectionWorker.status(worker)
+  end
+
+  defp refute_retry_scheduled(worker), do: assert(%{storage_retry: nil} = :sys.get_state(worker))
 
   defp worker(id, storage, transport \\ __MODULE__) do
     client =

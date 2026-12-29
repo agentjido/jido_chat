@@ -1,5 +1,5 @@
 defmodule Jido.Chat.RuntimeStorageDetsTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Jido.Chat.Runtime.Bridge.Binding
   alias Jido.Chat.Runtime.Connection.Declaration, as: ConnectionDeclaration

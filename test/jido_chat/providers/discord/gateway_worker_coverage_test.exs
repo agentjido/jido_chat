@@ -55,7 +55,7 @@ defmodule Jido.Chat.Discord.GatewayWorkerCoverageTest do
   end
 
   test "a Sensor that does not accept a batch in time rejects the input" do
-    sensor = spawn_link(fn -> Process.sleep(:infinity) end)
+    sensor = spawn_link(fn -> receive(do: (:never -> :ok)) end)
     {worker, connection} = connected(sensor, push_timeout: 10)
 
     packet(worker, connection, %{"op" => 0, "t" => "MESSAGE_CREATE", "s" => 2, "d" => message()})

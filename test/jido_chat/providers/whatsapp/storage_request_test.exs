@@ -30,10 +30,10 @@ defmodule Jido.Chat.WhatsApp.Storage.RequestTest do
 
   test "a blocked host callback times out without acknowledging a write" do
     caller = self()
-    task = Task.async(fn -> Request.call({__MODULE__, :wait, [caller]}, :binding, %{op: :put}) end)
+    task = Task.async(fn -> Request.call({__MODULE__, :wait, [caller]}, :binding, %{op: :put}, 50) end)
     assert_receive {:waiting, sink}
     monitor = Process.monitor(sink)
-    assert {:error, :storage_unavailable} = Task.await(task, 8_000)
+    assert {:error, :storage_unavailable} = Task.await(task)
     assert_receive {:DOWN, ^monitor, :process, ^sink, :killed}
   end
 

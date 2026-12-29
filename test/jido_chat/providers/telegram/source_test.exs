@@ -1,5 +1,5 @@
 defmodule Jido.Chat.Telegram.SourceTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   @moduletag capture_log: true
   alias Jido.Chat.Telegram.Source
 

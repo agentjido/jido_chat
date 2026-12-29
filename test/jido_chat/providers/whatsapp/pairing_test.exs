@@ -1,10 +1,9 @@
 defmodule Jido.Chat.WhatsApp.PairingTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   import ExUnit.CaptureLog
 
   alias Jido.Chat.WhatsApp.Pairing
-  alias Jido.Chat.WhatsApp.Transport.AmarulaClient
 
   defmodule FakeTransport do
     use Jido.Chat.WhatsApp.TransportStub
@@ -41,24 +40,18 @@ defmodule Jido.Chat.WhatsApp.PairingTest do
     defp owner(opts), do: Keyword.fetch!(opts, :test_pid)
   end
 
-  test "the Amarula transport reuses the host-supervised runtime" do
-    start_supervised!(Jido.Chat.WhatsApp)
-    assert :ok = AmarulaClient.ensure_started([])
-    supervisor = Process.whereis(Amarula.Supervisor)
-    assert is_pid(supervisor)
+  test "pairing starts the transport before connect and cleans up when waiting times out" do
+    log =
+      capture_log(fn ->
+        assert :timeout =
+                 Pairing.run("new-string-profile",
+                   transport: FakeTransport,
+                   transport_opts: [test_pid: self()],
+                   timeout: 0
+                 )
+      end)
 
-    assert :ok = AmarulaClient.ensure_started([])
-    assert Process.whereis(Amarula.Supervisor) == supervisor
-    assert Process.alive?(supervisor)
-  end
-
-  test "pairing starts the transport before connect and cleans up on timeout" do
-    assert :timeout =
-             Pairing.run("new-string-profile",
-               transport: FakeTransport,
-               transport_opts: [test_pid: self()],
-               timeout: 0
-             )
+    assert log =~ ~s(Pairing "new-string-profile")
 
     assert_receive {:transport, :ensure_started}
 

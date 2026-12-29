@@ -54,25 +54,14 @@ defmodule Jido.Chat.Telegram.MembershipTest do
 
   for {label, old, current, old_extra, extra, transition, evidence, is_member} <- @cases do
     test "#{label} retains exact membership evidence and native JSON identity", context do
-      payload =
-        update(
-          member(unquote(old), unquote(Macro.escape(old_extra))),
-          member(unquote(current), unquote(Macro.escape(extra)))
-        )
+      expected = %{transition: unquote(transition), evidence: unquote(evidence), is_member: unquote(is_member)}
 
-      assert {:ok, signal} = Membership.normalize(context.binding, "update:1", "chat_member", payload)
-      assert signal.type == MembershipChanged.type()
-      assert signal.data["transition"] == unquote(transition)
-      assert signal.data["evidence"] == unquote(evidence)
-      assert signal.data["current"]["is_member"] == unquote(is_member)
-      assert signal.data["participant_id"] == "42"
-      assert signal.data["actor_id"] == "7"
-      assert signal.data["bot_self"] == false
-      assert signal.source == context.binding.source
-      assert signal.subject == Identity.conversation_subject(context.binding.id, "-123")
-      catalog = Jido.Signal.Catalog.new!(Jido.Chat.signal_definitions())
-      assert {:ok, json} = Jido.Signal.Codec.serialize(signal)
-      assert {:ok, ^signal} = Jido.Signal.Catalog.decode(catalog, json)
+      assert_membership(
+        context,
+        member(unquote(old), unquote(Macro.escape(old_extra))),
+        member(unquote(current), unquote(Macro.escape(extra))),
+        expected
+      )
     end
   end
 
@@ -155,5 +144,24 @@ defmodule Jido.Chat.Telegram.MembershipTest do
 
   defp adapter_transport(adapter) do
     if function_exported?(adapter, :default_transport, 0), do: adapter.default_transport(), else: nil
+  end
+
+  # One body for every generated test keeps the file quick to compile.
+  defp assert_membership(context, old, current, expected) do
+    payload = update(old, current)
+
+    assert {:ok, signal} = Membership.normalize(context.binding, "update:1", "chat_member", payload)
+    assert signal.type == MembershipChanged.type()
+    assert signal.data["transition"] == expected.transition
+    assert signal.data["evidence"] == expected.evidence
+    assert signal.data["current"]["is_member"] == expected.is_member
+    assert signal.data["participant_id"] == "42"
+    assert signal.data["actor_id"] == "7"
+    assert signal.data["bot_self"] == false
+    assert signal.source == context.binding.source
+    assert signal.subject == Identity.conversation_subject(context.binding.id, "-123")
+    catalog = Jido.Signal.Catalog.new!(Jido.Chat.signal_definitions())
+    assert {:ok, json} = Jido.Signal.Codec.serialize(signal)
+    assert {:ok, ^signal} = Jido.Signal.Catalog.decode(catalog, json)
   end
 end

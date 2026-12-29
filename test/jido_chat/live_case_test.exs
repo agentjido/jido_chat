@@ -13,6 +13,13 @@ defmodule Jido.Chat.LiveCaseTest do
   @legacy "RUN_LIVE_TELEGRAM_TESTS"
   @manual "RUN_LIVE_TELEGRAM_UI_TESTS"
 
+  # Live runs announce themselves on stdout; keep those lines out of the suite output.
+  setup do
+    {:ok, io} = StringIO.open("")
+    Process.group_leader(self(), io)
+    :ok
+  end
+
   defmodule FixtureTransport do
     @behaviour Jido.Chat.Telegram.Transport
 

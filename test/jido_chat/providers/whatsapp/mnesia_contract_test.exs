@@ -1,5 +1,4 @@
 defmodule Jido.Chat.WhatsApp.MnesiaContractTest do
-  import Jido.Chat.WhatsApp.TestHelpers
   use ExUnit.Case, async: false
 
   alias Jido.Chat.WhatsApp.Storage.Mnesia, as: SessionStorage
@@ -95,49 +94,6 @@ defmodule Jido.Chat.WhatsApp.MnesiaContractTest do
     assert {:ok, []} = execute(scope, %{op: :list_keys, namespace: "session"})
     assert :ok = seed(scope, %{{"session", "peer"} => "valid"})
     assert {:ok, "valid"} = get(scope, "session", "peer")
-  end
-
-  test "an unavailable store fails closed and Mnesia restart loses state without writing files" do
-    directory = Path.join(System.tmp_dir!(), "zaq-mnesia-#{Base.encode16(:crypto.strong_rand_bytes(16))}")
-    on_exit(fn -> File.rm_rf!(directory) end)
-
-    script = """
-    alias Jido.Chat.WhatsApp.Storage.Mnesia, as: Store
-    Application.put_env(:mnesia, :schema_location, :ram)
-    Application.put_env(:mnesia, :dir, String.to_charlist(#{inspect(directory)}))
-    {:ok, _} = Application.ensure_all_started(:mnesia)
-    {:ok, owner} = Store.start_link(require_ram_schema: true)
-    state = Store.new(scope: {1, 2})
-    :ok = Store.put(state, "account", "session", "peer", "state")
-    {:ok, token} = Store.watch()
-    GenServer.stop(owner)
-    false = Store.current?(token)
-    {:ok, _owner} = Store.start_link(require_ram_schema: true)
-    fresh = Store.new(scope: {1, 2})
-    {:ok, "state"} = Store.get(fresh, "account", "session", "peer")
-    {:error, :storage_unavailable} = Store.get(state, "account", "session", "peer")
-    :stopped = :mnesia.stop()
-    {:error, :storage_unavailable} = Store.get(fresh, "account", "session", "peer")
-    wait = fn recur, n ->
-      case Store.ready() do
-        {:ok, new_token} when new_token != fresh.generation -> :ok
-        _ when n > 0 -> Process.sleep(10); recur.(recur, n - 1)
-        _ -> raise "storage did not recover"
-      end
-    end
-    wait.(wait, 200)
-    recovered = Store.new(scope: {1, 2})
-    :error = Store.get(recovered, "account", "session", "peer")
-    {:error, :storage_unavailable} = Store.get(fresh, "account", "session", "peer")
-    false = :mnesia.system_info(:use_dir)
-    false = File.exists?(#{inspect(directory)})
-    IO.puts("RAM_RESTART_OK")
-    """
-
-    {output, status} = fresh_vm(script, [], paths: [Application.app_dir(:jido_chat, "ebin")])
-
-    assert status == 0, output
-    assert output =~ "RAM_RESTART_OK"
   end
 
   defp put(scope, namespace, key, value),

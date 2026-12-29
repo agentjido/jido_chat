@@ -1,5 +1,5 @@
 defmodule Jido.Chat.RuntimeRoomAccessTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Jido.Chat.Post
   alias Jido.Chat.Runtime.Signal.Room.{Join, Posted}

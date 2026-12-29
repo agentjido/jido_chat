@@ -1,5 +1,5 @@
 defmodule Jido.Chat.PluginConfigTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   alias Jido.Chat.Plugin
 
   setup do
@@ -205,25 +205,12 @@ defmodule Jido.Chat.PluginConfigTest do
 
     assert %{process: :running, provider: :unknown} = Jido.Chat.Sensor.status(children.mock)
     Process.exit(children.mock, :kill)
-    await_restart(root, children.mock, 100)
+    Jido.Chat.Await.restarted(root, :mock, children.mock)
     after_restart = Map.new(Supervisor.which_children(root), fn {name, pid, _, _} -> {name, pid} end)
     assert after_restart.front_desk == children.front_desk
     assert Process.alive?(children.front_desk)
     send(after_restart.mock, :poll)
     assert Jido.Chat.Sensor.status(after_restart.mock).provider == :read_succeeded
     assert Plugin.status(self()).mock.provider == :read_succeeded
-  end
-
-  defp await_restart(_root, _old, 0), do: flunk("Sensor did not restart")
-
-  defp await_restart(root, old, tries) do
-    case Enum.find(Supervisor.which_children(root), &(elem(&1, 0) == :mock)) do
-      {:mock, pid, _, _} when is_pid(pid) and pid != old ->
-        :ok
-
-      _ ->
-        Process.sleep(10)
-        await_restart(root, old, tries - 1)
-    end
   end
 end

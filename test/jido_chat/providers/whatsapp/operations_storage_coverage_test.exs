@@ -438,14 +438,13 @@ defmodule Jido.Chat.WhatsApp.StorageCoverageTest do
     end
   end
 
-  defp await_new_generation(old, attempts \\ 100) do
-    case Mnesia.ready() do
-      {:ok, token} when token != old ->
-        token
-
-      _ when attempts > 0 ->
-        Process.sleep(10)
-        await_new_generation(old, attempts - 1)
-    end
+  # The owner rebuilds the table on its periodic reconcile.
+  defp await_new_generation(old) do
+    Jido.Chat.Await.until(Mnesia, fn ->
+      case Mnesia.ready() do
+        {:ok, token} when token != old -> token
+        _ -> false
+      end
+    end)
   end
 end

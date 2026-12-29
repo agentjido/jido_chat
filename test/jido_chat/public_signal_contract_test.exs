@@ -12,16 +12,7 @@ defmodule Jido.Chat.PublicSignalContractTest do
 
   for entry <- @entries do
     test "native definition #{entry["module"]} keeps identity through JSON and Catalog" do
-      entry = unquote(Macro.escape(entry))
-      module = Module.concat([entry["module"]])
-      assert {:ok, signal} = Jido.Chat.Signal.Policy.new(module, entry["fixture"], entry["fixture_options"])
-      assert signal.type == entry["type"]
-      assert signal.dataschema == entry["dataschema"]
-      assert %Jido.Trace{} = Jido.Signal.Context.get_trace(signal)
-      catalog = Catalog.new!(Jido.Chat.signal_definitions())
-      assert {:ok, ^signal} = Catalog.validate(catalog, signal)
-      assert {:ok, wire} = Codec.serialize(signal)
-      assert {:ok, ^signal} = Catalog.decode(catalog, wire)
+      assert_native_definition(unquote(Macro.escape(entry)))
     end
   end
 
@@ -78,5 +69,18 @@ defmodule Jido.Chat.PublicSignalContractTest do
                %{data | "text" => text <> String.duplicate("x", fill + 1)},
                opts
              )
+  end
+
+  # One body for every generated test keeps the file quick to compile.
+  defp assert_native_definition(entry) do
+    module = Module.concat([entry["module"]])
+    assert {:ok, signal} = Jido.Chat.Signal.Policy.new(module, entry["fixture"], entry["fixture_options"])
+    assert signal.type == entry["type"]
+    assert signal.dataschema == entry["dataschema"]
+    assert %Jido.Trace{} = Jido.Signal.Context.get_trace(signal)
+    catalog = Catalog.new!(Jido.Chat.signal_definitions())
+    assert {:ok, ^signal} = Catalog.validate(catalog, signal)
+    assert {:ok, wire} = Codec.serialize(signal)
+    assert {:ok, ^signal} = Catalog.decode(catalog, wire)
   end
 end

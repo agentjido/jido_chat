@@ -1,5 +1,5 @@
 defmodule Jido.Chat.Slack.SourceContractTest do
-  use Covenant.Case, component: "jido_chat_slack.source", async: false
+  use Covenant.Case, component: "jido_chat_slack.source", async: true
   @moduletag capture_log: true
 
   import ExUnit.CaptureLog
