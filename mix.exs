@@ -67,6 +67,7 @@ defmodule Jido.Chat.MixProject do
 
       # Core execution runtime and Agent Plugin DSL. The host starts each Jido instance.
       {:jido, "~> 3.0.0-beta.3"},
+      {:zoi, "0.20.1", override: true},
       {:spark, "~> 2.7", runtime: false},
 
       # Compile-time checks for Core, Integration, and Runtime dependencies.

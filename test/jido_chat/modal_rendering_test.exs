@@ -4,6 +4,17 @@ defmodule Jido.Chat.ModalRenderingTest do
   alias Jido.Chat.Modal
   alias Jido.Chat.Modal.Element
 
+  test "a wire callback ID takes precedence over the modal ID" do
+    attrs = %{"id" => "form", "title" => "Form"}
+    assert Modal.new(attrs).callback_id == "form"
+
+    for callback_id <- ["submit", nil] do
+      modal = Modal.new(Map.put(attrs, "callback_id", callback_id))
+      assert modal.callback_id == callback_id
+      assert Modal.from_map(Modal.to_map(modal)) == modal
+    end
+  end
+
   test "modal controls retain accessible labels, options and nested groups" do
     option = Modal.select_option("One", "1", %{"help_text" => "Help"})
     group = Modal.select_option_group("Group", [option], %{"id" => "group"})

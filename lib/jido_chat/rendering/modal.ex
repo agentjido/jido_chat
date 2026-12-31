@@ -45,10 +45,8 @@ defmodule Jido.Chat.Modal do
   def new(attrs) when is_map(attrs) do
     attrs
     |> Jido.Chat.Value.without_marker()
-    |> Map.put_new(
-      :callback_id,
-      attrs[:id] || attrs["id"] || attrs[:callback_id] || attrs["callback_id"]
-    )
+    |> Jido.Chat.Value.normalize_keys([:callback_id])
+    |> Map.put_new(:callback_id, attrs[:id] || attrs["id"])
     |> normalize_elements()
     |> then(&Jido.Chat.Schema.parse!(__MODULE__, @schema, &1))
   end
