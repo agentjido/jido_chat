@@ -55,7 +55,7 @@ jobs:
         {"role": "test-28-119", "otp": "28.5.0.11", "elixir": "1.19.7-otp-28", "env": "test", "command": "mix compile --warnings-as-errors\nmix test\nmix test.contracts"},
         {"role": "test-28-118", "otp": "28.5.0.11", "elixir": "1.18.6-otp-27", "env": "test", "command": "mix compile --warnings-as-errors\nmix test\nmix test.contracts"},
         {"role": "dialyzer", "otp": "29.2.1", "elixir": "1.20.5-otp-29", "env": "dev", "command": "mix dialyzer"},
-        {"role": "quality", "otp": "29.2.1", "elixir": "1.20.5-otp-29", "env": "dev", "command": "if [[ \"$GITHUB_EVENT_NAME\" == pull_request ]]; then\n  git fetch --no-tags --depth=2 origin \"$GITHUB_SHA\"\n  git diff --exit-code HEAD^1 HEAD -- CHANGELOG.md\nfi\nmix format --check-formatted\nmix deps.unlock --check-unused\nmix hex.audit\nmix credo --strict --all\nmix docs -f html -f markdown\nMIX_ENV=prod mix hex.build"},
+        {"role": "quality", "otp": "29.2.1", "elixir": "1.20.5-otp-29", "env": "dev", "command": "if [[ \"$GITHUB_EVENT_NAME\" == pull_request ]]; then\n  git fetch --no-tags --depth=2 origin \"$GITHUB_SHA\"\n  git diff --exit-code HEAD^1 HEAD -- CHANGELOG.md\nfi\nmix compile --warnings-as-errors\nmix format --check-formatted\nmix deps.unlock --check-unused\nmix hex.audit\nmix credo --strict --all\nmix docs -f html -f markdown\nMIX_ENV=prod mix hex.build"},
         {"role": "contracts", "otp": "29.2.1", "elixir": "1.20.5-otp-29", "env": "dev", "command": "git fetch --no-tags --unshallow origin \"$GITHUB_SHA\"\nMIX_ENV=prod mix compile --no-optional-deps --warnings-as-errors\nmix compile --warnings-as-errors\nmix plumbline"}
         ]
 
