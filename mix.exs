@@ -86,7 +86,7 @@ defmodule Jido.Chat.MixProject do
 
       # Formatting, static checks, and documentation.
       {:sourceror, "~> 1.7", only: [:dev, :test], runtime: false},
-      {:plumbline, "1.0.0-rc.3", only: [:dev, :test], runtime: false},
+      {:plumbline, "1.0.0-rc.4", only: [:dev, :test], runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:doctor, "~> 0.21", only: [:dev, :test], runtime: false},
